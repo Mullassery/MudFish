@@ -188,7 +188,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECUR
 - [PyReverseETL](../PyReverseETL) — quality-validated data activation with audit trail and lineage, for moving collected data where it's needed
 - [PyStreamMCP](../PyStreamMCP) — intelligence layer for AI agents: query planning, context discovery, cost optimization
 - [PyAPICheck](../PyAPICheck) — transparent API security discovery with real-traffic cross-referencing, a sibling security/observation tool
-- [MessageBirds](../MessageBirds) — open-source, event-driven Customer Data & Engagement Platform (Rust + TypeScript)
+- [PyCustomerHub](../PyCustomerHub) — open-source, event-driven Customer Data & Engagement Platform (Rust + TypeScript)
 
 [Browse all projects →](../Mullassery-profile)
 
