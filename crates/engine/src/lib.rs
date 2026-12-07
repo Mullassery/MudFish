@@ -3,10 +3,14 @@ use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 use mudfish_browser::BrowserRenderer;
-use mudfish_core::{CrawlConfig, CrawlErrorRecord, CrawlResult, CrawlStats, FetchMethod, Page};
+use mudfish_core::{
+    CrawlConfig, CrawlErrorRecord, CrawlResult, CrawlStats, FetchMethod, Page, Provenance,
+    RobotsCheck,
+};
 use mudfish_fetch::{DomainHealthTracker, HttpFetcher, PolitenessManager, RobotsManager};
 use mudfish_frontier::{DepthPriority, Frontier};
 use mudfish_parser::{parse_html, static_html_looks_js_dependent};
+use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, Semaphore};
 use tracing::{debug, warn};
 use uuid::Uuid;
@@ -250,8 +254,18 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                 let _host_permit = host_sem.acquire().await.expect("semaphore not closed");
                 politeness.wait_for_slot(&host).await;
 
+                let robots_check = if config.respect_robots {
+                    RobotsCheck::Allowed
+                } else {
+                    RobotsCheck::NotChecked
+                };
                 match fetcher.fetch(&item.url).await {
                     Ok(resp) => {
+                        let fetched_at_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        let content_sha256 = hex::encode(Sha256::digest(&resp.body));
                         health.record_response(&host, resp.status);
                         stats
                             .bytes
@@ -346,6 +360,14 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                             links,
                             body_bytes: resp.body.len() as u64,
                             fetched_via,
+                            provenance: Provenance {
+                                fetched_at_ms,
+                                content_sha256,
+                                robots: robots_check,
+                                discovered_from: item.discovered_from.clone(),
+                                crawler: concat!("mudfish/", env!("CARGO_PKG_VERSION")).to_string(),
+                                crawl_id: Some(crawl_id),
+                            },
                         };
                         pages.lock().await.push(page);
                     }
@@ -424,5 +446,55 @@ mod tests {
         // must still behave correctly (read-back reflects the write).
         update_scope_host(&lock, "final.example.com");
         assert_eq!(read_scope_host(&lock), "final.example.com");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pages_carry_provenance() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        const BODY: &str =
+            "<html><head><title>t</title></head><body><a href=\"/b\">b</a></body></html>";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = socket.read(&mut buf).await;
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{BODY}",
+                        BODY.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+
+        let config = CrawlConfig {
+            seeds: vec![url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap()],
+            max_depth: 1,
+            respect_robots: false,
+            allow_private_networks: true,
+            max_urls: Some(2),
+            per_host_rate: 1000.0,
+            per_host_burst: 10,
+            request_delay: std::time::Duration::ZERO,
+            ..CrawlConfig::default()
+        };
+        let result = crawl(&config).await.unwrap();
+        assert_eq!(result.pages.len(), 2);
+        let seed = result.pages.iter().find(|p| p.depth == 0).unwrap();
+        let child = result.pages.iter().find(|p| p.depth == 1).unwrap();
+        let expected = hex::encode(Sha256::digest(BODY.as_bytes()));
+        assert_eq!(seed.provenance.content_sha256, expected);
+        assert_eq!(seed.provenance.robots, RobotsCheck::NotChecked);
+        assert!(seed.provenance.discovered_from.is_none());
+        assert_eq!(child.provenance.discovered_from.as_ref(), Some(&seed.url));
+        assert!(seed.provenance.crawler.starts_with("mudfish/"));
+        assert_eq!(seed.provenance.crawl_id, Some(result.crawl_id));
+        assert!(seed.provenance.fetched_at_ms > 1_700_000_000_000);
     }
 }

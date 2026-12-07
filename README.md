@@ -123,6 +123,23 @@ Options:
 
 `mudfish.crawl()` takes the same options as keyword arguments (`depth`, `concurrency`, `per_host_concurrency`, `same_domain`, `max_urls`, `max_duration_secs`, `timeout_secs`, `request_delay_ms`, `per_host_rate`, `per_host_burst`, `max_retries`, `retry_base_ms`, `retry_max_ms`, `max_response_bytes`, `respect_robots`, `allow_private_networks`, `render_js`, `render_settle_ms`). It blocks until the crawl finishes (or a budget is hit) and returns a typed `CrawlResult`; the GIL is released while it runs. `mudfish.crawl_async()` (plus the reusable `mudfish.Crawler`) is the `asyncio`-friendly surface over the same engine. Full object reference and limitations: `crates/python/README.md`.
 
+## Provenance
+
+Every crawled page carries a `provenance` block, so content extracted from it
+(for example by QuillSift) can be traced to the exact fetch:
+
+| Field | Meaning |
+| --- | --- |
+| `fetched_at_ms` | When the response arrived (Unix milliseconds) |
+| `content_sha256` | SHA-256 of the body as received, before any browser render |
+| `robots` | `allowed` when robots.txt was checked, `not_checked` when `respect_robots` is off |
+| `discovered_from` | The page whose link led here; empty for the seed |
+| `crawler`, `crawl_id` | `mudfish/<version>` and the crawl's id |
+
+Public pages can still contain personal data. Provenance lets you find and remove
+what was extracted from a page when a person asks. It does not decide whether
+collecting that page was lawful.
+
 ## Using MudFish from another repository
 
 MudFish is consumed two ways. Both are supported and exercised by a real

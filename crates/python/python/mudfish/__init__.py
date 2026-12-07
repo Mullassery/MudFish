@@ -49,6 +49,7 @@ __all__ = [
     "CrawlStats",
     "CrawlError",
     "Page",
+    "Provenance",
     "PageMetadata",
     "Link",
     "FetchMethod",
@@ -57,7 +58,7 @@ __all__ = [
     "CrawlFailedError",
 ]
 
-__version__ = "0.2.5"
+__version__ = "0.2.6"
 
 
 def bundled_chrome_path() -> Optional[str]:
@@ -178,6 +179,18 @@ class PageMetadata(_AsDict):
 
 
 @dataclass(frozen=True)
+class Provenance(_AsDict):
+    """Where a page came from (see the README's Provenance section)."""
+
+    fetched_at_ms: int = 0
+    content_sha256: str = ""
+    robots: str = "not_checked"
+    discovered_from: Optional[str] = None
+    crawler: str = ""
+    crawl_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class Page(_AsDict):
     """A single fetched page."""
 
@@ -190,6 +203,7 @@ class Page(_AsDict):
     links: list[Link]
     body_bytes: int
     fetched_via: FetchMethod
+    provenance: Provenance = Provenance()
 
     @property
     def title(self) -> Optional[str]:
@@ -376,6 +390,19 @@ def _parse_page(raw: Mapping[str, Any]) -> Page:
         links=[_parse_link(link) for link in raw.get("links", [])],
         body_bytes=raw.get("body_bytes", 0),
         fetched_via=FetchMethod._from_raw(raw.get("fetched_via", "Http")),
+        provenance=_parse_provenance(raw.get("provenance") or {}),
+    )
+
+
+def _parse_provenance(raw: Mapping[str, Any]) -> Provenance:
+    crawl_id = raw.get("crawl_id")
+    return Provenance(
+        fetched_at_ms=int(raw.get("fetched_at_ms", 0)),
+        content_sha256=raw.get("content_sha256", ""),
+        robots=raw.get("robots", "not_checked"),
+        discovered_from=raw.get("discovered_from"),
+        crawler=raw.get("crawler", ""),
+        crawl_id=str(crawl_id) if crawl_id else None,
     )
 
 

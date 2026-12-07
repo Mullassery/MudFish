@@ -11,6 +11,8 @@ name = "mudfish_engine"
 
 [dependencies]
 anyhow = "1.0.104"
+hex = "0.4"
+sha2 = "0.10"
 mudfish-core = { version = "0.1.1", path = "../core" }
 mudfish-browser = { version = "0.1.1", path = "../browser" }
 mudfish-fetch = { version = "0.1.1", path = "../fetch" }
@@ -20,3 +22,6 @@ tokio = { version = "1.53.1", features = ["sync", "rt", "macros", "net"] }
 tracing = "0.1.44"
 url = { version = "2.5.8", features = ["serde"] }
 uuid = { version = "1.26.1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "io-util"] }

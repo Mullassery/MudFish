@@ -9,6 +9,14 @@ breaking at any point.
 
 ## [Unreleased]
 
+## [Python 0.2.6 / Rust 0.1.6] - 2026-12-07
+
+### Added
+- Every `Page` carries `provenance`: `fetched_at_ms`, `content_sha256` of the body as
+  received, `robots` (`allowed` or `not_checked`), `discovered_from`, `crawler`
+  (`mudfish/<version>`) and `crawl_id`. Pages serialized by older versions load with an
+  empty provenance.
+
 ### Added
 - Per-host token-bucket rate limiting alongside the existing per-host
   concurrency semaphore and minimum request spacing. Safe defaults are

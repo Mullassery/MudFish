@@ -43,6 +43,32 @@ pub struct PageMetadata {
     pub canonical: Option<Url>,
 }
 
+/// Whether robots.txt was consulted before the fetch. Disallowed URLs are
+/// never fetched, so a page is either allowed or fetched without checking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RobotsCheck {
+    Allowed,
+    #[default]
+    NotChecked,
+}
+
+/// Where a page came from, so content extracted from it can be traced back
+/// (and found again if it has to be corrected or removed).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Provenance {
+    /// When the response arrived, Unix epoch milliseconds.
+    pub fetched_at_ms: u64,
+    /// SHA-256 of the response body as received (before any browser render).
+    pub content_sha256: String,
+    pub robots: RobotsCheck,
+    /// The page whose link led here; `None` for the seed.
+    pub discovered_from: Option<Url>,
+    /// `mudfish/<version>`.
+    pub crawler: String,
+    pub crawl_id: Option<Uuid>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Page {
     pub url: Url,
@@ -54,6 +80,9 @@ pub struct Page {
     pub links: Vec<Link>,
     pub body_bytes: u64,
     pub fetched_via: FetchMethod,
+    /// Absent in pages serialized before 0.1.6.
+    #[serde(default)]
+    pub provenance: Provenance,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

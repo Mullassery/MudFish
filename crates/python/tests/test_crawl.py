@@ -192,3 +192,15 @@ def test_render_options_are_forwarded(server: str) -> None:
         render_settle_ms=500,
     )
     assert result.stats.urls_fetched == 1
+
+
+def test_pages_carry_provenance(server: str) -> None:
+    result = mudfish.crawl(server + "/", depth=1, allow_private_networks=True)
+    seed = next(p for p in result.pages if p.depth == 0)
+    child = next(p for p in result.pages if p.depth == 1)
+    assert len(seed.provenance.content_sha256) == 64
+    assert seed.provenance.crawler.startswith("mudfish/")
+    assert seed.provenance.crawl_id == result.crawl_id
+    assert seed.provenance.discovered_from is None
+    assert child.provenance.discovered_from == seed.url
+    assert result["pages"][0]["provenance"]["robots"] in ("allowed", "not_checked")

@@ -1304,6 +1304,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
 name = "home"
 version = "0.5.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1773,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -1789,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-browser"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chromiumoxide",
  "futures",
@@ -1803,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "criterion",
  "serde",
@@ -1815,14 +1821,16 @@ dependencies = [
 
 [[package]]
 name = "mudfish-engine"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
+ "hex",
  "mudfish-browser",
  "mudfish-core",
  "mudfish-fetch",
  "mudfish-frontier",
  "mudfish-parser",
+ "sha2",
  "tokio",
  "tracing",
  "url",
@@ -1831,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-fetch"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bytes",
  "dashmap",
@@ -1849,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-frontier"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "dashmap",
  "mudfish-core",
@@ -1860,7 +1868,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-parser"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "criterion",
  "mudfish-core",
@@ -1870,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-python"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "mudfish-core",
  "mudfish-engine",
@@ -2829,6 +2837,17 @@ name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest",
+]
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
