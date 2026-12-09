@@ -1,0 +1,25 @@
+name: Root pyproject in sync
+
+# The repo-root pyproject.toml lets `pip install git+<repo>` and
+# `uv add git+<repo>` work without #subdirectory=. Fail when it drifts from the
+# package's own pyproject.toml.
+
+on:
+  pull_request:
+    paths: ['**/pyproject.toml', 'scripts/sync_root_pyproject.py']
+  push:
+    branches: [main]
+    paths: ['**/pyproject.toml', 'scripts/sync_root_pyproject.py']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/sync_root_pyproject.py

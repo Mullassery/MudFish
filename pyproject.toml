@@ -1,0 +1,30 @@
+# Root copy of crates/python/pyproject.toml so `pip install git+<repo>` works from the repo root.
+# Paths differ; [project] must match: scripts/sync_root_pyproject.py checks it.
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "mudfish"
+version = "0.2.6"
+description = "Rust-native web crawling and intelligence engine — Python bindings"
+readme = "crates/python/README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+authors = [{ name = "Georgi Mullassery" }]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/Mullassery/MudFish"
+Repository = "https://github.com/Mullassery/MudFish"
+
+[tool.maturin]
+manifest-path = "crates/python/Cargo.toml"
+python-source = "crates/python/python"
+module-name = "mudfish._mudfish"
+include = ["LICENSE"]
