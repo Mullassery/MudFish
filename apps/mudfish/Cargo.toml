@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Mudfish Crawler: a Rust-native web crawling and intelligence engine"
+description = "MudFish Crawler: a Rust-native web crawling and intelligence engine"
 
 [lib]
 name = "mudfish"

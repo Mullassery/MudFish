@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 #[command(
     name = "mudfish",
     version,
-    about = "Mudfish Crawler: a Rust-native web crawling and intelligence engine"
+    about = "MudFish Crawler: a Rust-native web crawling and intelligence engine"
 )]
 pub struct Cli {
     #[command(subcommand)]

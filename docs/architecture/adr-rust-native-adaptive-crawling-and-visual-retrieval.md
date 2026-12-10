@@ -10,7 +10,7 @@ Companion: `docs/architecture/reference-capability-gap-analysis.md`
 
 ## 1. Context
 
-Mudfish is a Rust-native, chromiumoxide- and reqwest-based crawler whose long-term
+MudFish is a Rust-native, chromiumoxide- and reqwest-based crawler whose long-term
 roadmap (../internal/ROADMAP_HONEST.md) leads toward structured extraction, website graphs, and
 agent tooling. Two reference projects (Scrapling, PixelRAG) were studied to identify
 capabilities worth implementing natively:
@@ -25,13 +25,13 @@ capabilities worth implementing natively:
   joint text/image model, and retrieve with ANN while keeping provenance to source URL
   and pixel coordinates.
 
-The gap analysis (companion document) classifies Mudfish's posture per capability.
-This ADR records the architecture decisions for the parts Mudfish will build, in what
-order, and what Mudfish will explicitly **not** build.
+The gap analysis (companion document) classifies MudFish's posture per capability.
+This ADR records the architecture decisions for the parts MudFish will build, in what
+order, and what MudFish will explicitly **not** build.
 
 ## 2. Decision drivers
 
-1. Mudfish owns every implementation; neither reference project becomes a runtime
+1. MudFish owns every implementation; neither reference project becomes a runtime
    dependency (no vendoring, subprocessing, or sidecar wrapping).
 2. Follow existing boundaries: `mudfish-core` (data, no I/O), `frontier`/`fetch`/
    `parser` (independent, no I/O beyond HTTP), `engine` (orchestration), `browser`
@@ -215,7 +215,7 @@ caps.
 ## 13. Consequences
 
 Positive:
-- Mudfish gains the highest-value missing capability with zero new runtime deps and
+- MudFish gains the highest-value missing capability with zero new runtime deps and
   full offline determinism, and stays ahead of the reference on diagnostics/ambiguity.
 - The `adaptive` module is a primitive future structured extraction (roadmap Phase 5)
   can build on without re-architecting the parser.

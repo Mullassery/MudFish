@@ -1,6 +1,6 @@
 # Production Readiness Assessment: MudFish
 
-**Repository:** /Users/georgimullassery/Desktop/Projects/MudFish
+**Repository:** https://github.com/Mullassery/MudFish
 **Assessment Date:** 2026-10-27T06:21:12Z
 **Assessment Type:** Read-only audit (no source code modifications)
 

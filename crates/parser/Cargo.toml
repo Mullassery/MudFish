@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "HTML parsing, link extraction, and metadata extraction for Mudfish Crawler"
+description = "HTML parsing, link extraction, and metadata extraction for MudFish Crawler"
 
 [lib]
 name = "mudfish_parser"

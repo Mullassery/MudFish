@@ -6,7 +6,7 @@ version = "0.2.6"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Python bindings for Mudfish Crawler (PyO3)"
+description = "Python bindings for MudFish Crawler (PyO3)"
 
 [lib]
 name = "_mudfish"

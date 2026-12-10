@@ -1,7 +1,7 @@
 # Security Vulnerability Audit - MudFish
 
 **Audit Date:** 2026-10-27
-**Repository:** /Users/georgimullassery/Desktop/Projects/MudFish
+**Repository:** https://github.com/Mullassery/MudFish
 **Total Findings:** 1
 
 ## Summary

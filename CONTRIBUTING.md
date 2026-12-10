@@ -1,4 +1,4 @@
-# Contributing to Mudfish
+# Contributing to MudFish
 
 This is a young, single-maintainer project (Phase 1 of a much larger planned
 scope — see `docs/internal/ROADMAP_HONEST.md`). Contributions are welcome, but read that

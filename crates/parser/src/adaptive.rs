@@ -3,7 +3,7 @@
 //! The problem this solves: a caller extracts an element (a price, a title, a
 //! table row) using some selector today, and the site's DOM changes shape
 //! tomorrow. A brittle selector silently returns nothing — or worse, the
-//! wrong element. Mudfish has no saved-fingerprint recovery mechanism today:
+//! wrong element. MudFish has no saved-fingerprint recovery mechanism today:
 //! [`crate::parse_html`] extracts a fixed set of fields and that is all.
 //!
 //! This module lets a caller snapshot a *structural fingerprint* of an

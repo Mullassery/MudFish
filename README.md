@@ -8,7 +8,7 @@ A Rust-native web crawling and intelligence engine — deterministic crawling fi
 
 ## What it is
 
-Mudfish is a fast, safety-conscious asynchronous web crawler built in Rust and exposed through both a CLI and native Python bindings (via PyO3 — no subprocess or server hop). Its core principle: run entirely without a browser or an LLM by default; browser rendering (headless Chrome) is an opt-in escalation path for JavaScript-dependent pages. The engine supports bounded budgets, post-resolution SSRF protection, robots.txt and per-host politeness, URL normalization, and streaming response-cap enforcement. It is Phase 1 of a larger crawling/intelligence platform — the current scope is a production-quality HTTP crawler plus opt-in rendering, not the full vision.
+MudFish is a fast, safety-conscious asynchronous web crawler built in Rust and exposed through both a CLI and native Python bindings (via PyO3 — no subprocess or server hop). Its core principle: run entirely without a browser or an LLM by default; browser rendering (headless Chrome) is an opt-in escalation path for JavaScript-dependent pages. The engine supports bounded budgets, post-resolution SSRF protection, robots.txt and per-host politeness, URL normalization, and streaming response-cap enforcement. It is Phase 1 of a larger crawling/intelligence platform — the current scope is a production-quality HTTP crawler plus opt-in rendering, not the full vision.
 
 ## Features / Highlights
 

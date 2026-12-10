@@ -1,4 +1,4 @@
-"""Mudfish Crawler — Python bindings for the Rust-native crawl engine.
+"""MudFish Crawler — Python bindings for the Rust-native crawl engine.
 
 This package wraps the compiled ``mudfish._mudfish`` extension in a typed,
 Pythonic API:

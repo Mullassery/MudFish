@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Async crawl orchestration engine for Mudfish Crawler (fetch + frontier + parser wiring), independent of any CLI/binding layer"
+description = "Async crawl orchestration engine for MudFish Crawler (fetch + frontier + parser wiring), independent of any CLI/binding layer"
 
 [lib]
 name = "mudfish_engine"

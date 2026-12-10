@@ -15,7 +15,7 @@ body:
     id: problem
     attributes:
       label: What problem does this solve?
-      description: What are you trying to do that Mudfish can't do today?
+      description: What are you trying to do that MudFish can't do today?
     validations:
       required: true
 

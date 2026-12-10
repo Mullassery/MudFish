@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "HTTP fetch layer, robots.txt handling, and politeness for Mudfish Crawler"
+description = "HTTP fetch layer, robots.txt handling, and politeness for MudFish Crawler"
 
 [lib]
 name = "mudfish_fetch"

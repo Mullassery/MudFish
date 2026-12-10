@@ -25,7 +25,7 @@ expect days, not hours.
   `crates/fetch/src/fetcher.rs::read_body_capped`. This mitigates
   straightforward decompression-bomb / oversized-response scenarios but has
   not been specifically fuzzed against compression-bomb payloads.
-- **No sandboxing of fetched content.** Mudfish parses HTML with `scraper`/
+- **No sandboxing of fetched content.** MudFish parses HTML with `scraper`/
   `html5ever` and does not execute any script, CSS, or embedded content from
   crawled pages (there is no browser engine in Phase 1). Malformed HTML is
   handled gracefully (tested), but the HTML parsing dependency chain itself

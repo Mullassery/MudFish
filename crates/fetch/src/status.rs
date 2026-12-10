@@ -1,7 +1,7 @@
 use crate::challenge::ChallengeSignal;
 
 /// A coarse, user-facing classification of how a crawled page's fetch
-/// went. Built for callers (PyTagManager's reporting, Mudfish's own CLI
+/// went. Built for callers (PyTagManager's reporting, MudFish's own CLI
 /// summary) that want to show something more meaningful than a raw HTTP
 /// status code, without needing to know about `ChallengeSignal`/
 /// `DomainHealthTracker` internals themselves.
