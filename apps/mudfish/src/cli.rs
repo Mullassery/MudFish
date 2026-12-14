@@ -136,6 +136,12 @@ pub struct CrawlArgs {
     #[arg(long)]
     pub frontier_state: Option<PathBuf>,
 
+    /// Include each HTML page's HTML (the rendered DOM when `--render-js`
+    /// rendered it) in `json`/`jsonl` output as `html`, for a downstream
+    /// extractor such as QuillSift. Holds every page in memory.
+    #[arg(long)]
+    pub include_html: bool,
+
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Summary)]
     pub output: OutputFormat,

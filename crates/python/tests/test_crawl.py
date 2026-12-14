@@ -204,3 +204,20 @@ def test_pages_carry_provenance(server: str) -> None:
     assert seed.provenance.discovered_from is None
     assert child.provenance.discovered_from == seed.url
     assert result["pages"][0]["provenance"]["robots"] in ("allowed", "not_checked")
+
+
+def test_include_html_keeps_the_parsed_html(server: str) -> None:
+    result = mudfish.crawl(
+        server + "/", depth=0, allow_private_networks=True, include_html=True
+    )
+    seed = result.pages[0]
+    assert seed.html == HOME_HTML.decode()
+    assert result["pages"][0]["html"] == HOME_HTML.decode()
+
+
+def test_html_is_none_by_default(server: str) -> None:
+    result = mudfish.crawl(server + "/", depth=0, allow_private_networks=True)
+    assert result.pages[0].html is None
+    assert "html" not in mudfish.crawl_dict(
+        server + "/", depth=0, allow_private_networks=True
+    )["pages"][0]

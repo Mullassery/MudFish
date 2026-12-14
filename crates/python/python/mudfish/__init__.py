@@ -204,6 +204,10 @@ class Page(_AsDict):
     body_bytes: int
     fetched_via: FetchMethod
     provenance: Provenance = Provenance()
+    html: Optional[str] = None
+    """The HTML MudFish parsed, when the crawl ran with ``include_html=True``:
+    the rendered DOM if ``fetched_via`` is ``BROWSER``, otherwise the response
+    body. ``None`` for non-HTML responses."""
 
     @property
     def title(self) -> Optional[str]:
@@ -342,6 +346,11 @@ class CrawlOptions:
     ``None`` (default) uses the binary bundled in this package when present,
     else the host's autodetected Chrome."""
 
+    include_html: bool = False
+    """Keep each HTML page's HTML on :attr:`Page.html` (the rendered DOM when
+    ``render_js`` rendered it), so an extractor such as QuillSift can parse
+    it without fetching the page again. Holds every page in memory."""
+
     def as_kwargs(self) -> dict[str, Any]:
         """The options as a keyword dict for the Rust binding."""
         return asdict(self)
@@ -391,6 +400,7 @@ def _parse_page(raw: Mapping[str, Any]) -> Page:
         body_bytes=raw.get("body_bytes", 0),
         fetched_via=FetchMethod._from_raw(raw.get("fetched_via", "Http")),
         provenance=_parse_provenance(raw.get("provenance") or {}),
+        html=raw.get("html"),
     )
 
 

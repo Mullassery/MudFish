@@ -83,6 +83,12 @@ pub struct Page {
     /// Absent in pages serialized before 0.1.6.
     #[serde(default)]
     pub provenance: Provenance,
+    /// The HTML the crawler parsed, when `CrawlConfig::include_html` is set
+    /// and the response was HTML: the rendered DOM if `fetched_via` is
+    /// `Browser` (so it will not match `provenance.content_sha256`, which
+    /// hashes the raw body), otherwise the body decoded as UTF-8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

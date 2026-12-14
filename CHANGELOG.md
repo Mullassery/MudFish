@@ -9,6 +9,13 @@ breaking at any point.
 
 ## [Unreleased]
 
+### Added
+- `include_html` (`CrawlConfig::include_html`, Python `include_html=True`, CLI
+  `--include-html`): each HTML page carries `html`, the HTML MudFish parsed (the
+  rendered DOM when `render_js` rendered it). Extractors such as QuillSift's
+  `parse_html` can use it instead of fetching every page again. Off by default; the
+  result then holds every page in memory. `html` is omitted from JSON when unset.
+
 ## [Python 0.2.7 / Rust 0.1.7] - 2026-12-14
 
 ### Fixed
