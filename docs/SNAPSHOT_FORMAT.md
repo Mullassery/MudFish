@@ -160,6 +160,51 @@ Later runs still record snapshots for a purged URL (so history stays
 consistent), but never store its body again and never revalidate it. To stop
 crawling it, exclude it from the crawl's scope.
 
+## Comparing two runs
+
+`mudfish diff` (Python `mudfish.diff`) compares a run **before** with a run
+**after** and classifies every page that either run recorded. The rules below
+use only the tables above, so another reader can reproduce them.
+
+Each page's snapshot in a run puts it in one state:
+
+| state | snapshot |
+|---|---|
+| `ok` | `outcome` is `not_modified`, or `fetched` with status 200–299 |
+| `gone` | `fetched` with status 404 or 410 |
+| `down` | `fetch_error`, `host_unavailable`, or `fetched` with any other status |
+| `blocked` | `robots_disallowed` |
+| `absent` | no snapshot in that run |
+
+The change is decided by the pair of states:
+
+| before → after | change |
+|---|---|
+| `absent` → `ok` | `new_page` if the before run is `complete`, else `newly_observed` |
+| `absent` → `gone`/`down`/`blocked` | `new_unavailable` |
+| any → `absent` | `unlinked` if the after run is `complete` (nothing visited links to it any more; it may still exist), else `not_observed` |
+| `ok`/`down`/`blocked` → `gone` | `removed` |
+| `ok` → `down` | `unavailable` |
+| `ok` → `blocked` | `blocked` |
+| `gone`/`down`/`blocked` → `ok` | `recovered` |
+| other non-`ok` → non-`ok` | `still_unavailable` |
+| `ok` → `ok` | the first that applies: `content_changed`, `metadata_changed`, `links_changed`, `redirected`, `unchanged` |
+
+For `ok` → `ok`:
+
+- **content** compares `text_sha256` when both snapshots have it, otherwise
+  `body_sha256` (non-HTML responses);
+- **metadata** compares `metadata_sha256`;
+- **links** compares the sets of links parsed from each stored body (the
+  rendered DOM when there is one), normalized like the crawler normalizes
+  URLs. Only computed when the bodies differ; unknown when either body was
+  purged;
+- **redirected** compares `final_url`.
+
+Every flag that applies is reported, not only the first. A run that did not
+finish `complete` cannot prove a page is gone, which is why missing pages are
+`not_observed` and never `removed`: only a 404 or 410 says that.
+
 ## Compatibility
 
 Readers should check `meta.format_version`. Additive changes (new nullable

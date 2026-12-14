@@ -107,6 +107,21 @@ All keyword-only, matching the CLI's flags (also available as the `CrawlOptions`
 | `snapshot_store` | `None` | Directory of a snapshot store: record this crawl as a run, each page as a snapshot and each distinct body once, so crawls can be compared over time. See the main README's "Snapshots" section |
 | `revalidate` | `True` | With `snapshot_store`, ask the server whether each page changed since its last stored response; a `304` reuses the stored body (`status_code` 304, `provenance.revalidated_from` set) |
 
+### Snapshots and diffs
+
+With `snapshot_store=`, each crawl is recorded so later ones can be compared:
+
+```python
+mudfish.crawl("https://example.com", depth=2, snapshot_store="./snaps")
+# ...later...
+mudfish.crawl("https://example.com", depth=2, snapshot_store="./snaps")
+changes = mudfish.diff("./snaps")            # previous run vs latest
+changes["summary"]                          # {"content_changed": 3, "removed": 1, ...}
+```
+
+Also `snapshot_runs(store)`, `snapshot_history(store, url)` and
+`purge_snapshots(store, url)`. The main README explains each change type.
+
 ## Limitations
 
 - **Chrome is not bundled in the PyPI wheel.** With `render_js=True` the engine drives a headless Chrome that must already be installed on the host; if it cannot be launched, the crawl logs a warning and falls back to static HTML. A separate **bundled** wheel that ships a `chrome-headless-shell` (so `render_js` works with no host install) is attached to the GitHub release for each version — look for the asset named `mudfish-<version>+chrome-*.whl`.

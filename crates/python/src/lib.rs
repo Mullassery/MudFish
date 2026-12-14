@@ -172,6 +172,29 @@ fn snapshot_history<'py>(
     Ok(pythonize::pythonize(py, &history)?)
 }
 
+/// Compares two runs of a snapshot store.
+#[pyfunction]
+#[pyo3(signature = (store, before = "previous", after = "latest", include_unchanged = false, links = true))]
+fn diff_runs<'py>(
+    py: Python<'py>,
+    store: std::path::PathBuf,
+    before: &str,
+    after: &str,
+    include_unchanged: bool,
+    links: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let options = mudfish_snapshot::DiffOptions {
+        include_unchanged,
+        skip_links: !links,
+    };
+    let diff = py.detach(|| {
+        open_store(&store)?
+            .diff(before, after, options)
+            .map_err(store_err)
+    })?;
+    Ok(pythonize::pythonize(py, &diff)?)
+}
+
 /// Deletes a page's stored content, keeping its history as a tombstone.
 #[pyfunction]
 fn purge_snapshots<'py>(
@@ -195,5 +218,6 @@ fn _mudfish(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(snapshot_runs, m)?)?;
     m.add_function(wrap_pyfunction!(snapshot_history, m)?)?;
     m.add_function(wrap_pyfunction!(purge_snapshots, m)?)?;
+    m.add_function(wrap_pyfunction!(diff_runs, m)?)?;
     Ok(())
 }

@@ -17,6 +17,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+mod diff;
+
+pub use diff::{Change, DiffOptions, LinkChanges, PageDiff, RunDiff};
+
 /// The format version this crate reads and writes.
 pub const FORMAT_VERSION: u32 = 1;
 

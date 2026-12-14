@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional
 
 from ._mudfish import crawl as _crawl
+from ._mudfish import diff_runs as _diff_runs
 from ._mudfish import extract_fields
 from ._mudfish import purge_snapshots as _purge_snapshots
 from ._mudfish import snapshot_history as _snapshot_history
@@ -48,6 +49,7 @@ __all__ = [
     "snapshot_runs",
     "snapshot_history",
     "purge_snapshots",
+    "diff",
     "crawl_async",
     "Crawler",
     "CrawlOptions",
@@ -484,6 +486,43 @@ def snapshot_history(store: "str | os.PathLike[str]", url: str) -> list[dict[str
     whether the page's content changed.
     """
     return _snapshot_history(os.fspath(store), url)
+
+
+def diff(
+    store: "str | os.PathLike[str]",
+    before: str = "previous",
+    after: str = "latest",
+    *,
+    include_unchanged: bool = False,
+    links: bool = True,
+) -> dict[str, Any]:
+    """Compare two crawl runs recorded in a snapshot store.
+
+    ``before`` and ``after`` are run ids, unique prefixes of one, or
+    ``"previous"`` / ``"latest"``. Returns ``before`` and ``after`` (the
+    runs), ``both_complete``, ``summary`` (pages per change) and ``pages``:
+    one dict per changed page with ``url``, ``change``, the flags
+    ``content_changed``, ``metadata_changed`` and ``redirected``, ``links``
+    (``added``/``removed``, or ``None`` when not computed) and both
+    snapshots.
+
+    Changes: ``new_page``, ``newly_observed``, ``new_unavailable``,
+    ``removed`` (404/410), ``unlinked``, ``not_observed``, ``unavailable``,
+    ``blocked``, ``recovered``, ``still_unavailable``, ``content_changed``,
+    ``metadata_changed``, ``links_changed``, ``redirected``, ``unchanged``.
+    A run that did not finish ``complete`` never yields ``removed`` or
+    ``new_page`` for a page it did not see. Rules: ``docs/SNAPSHOT_FORMAT.md``.
+
+    ``links=False`` skips parsing stored pages for link changes.
+    Raises ``ValueError`` for a missing store or an unknown or ambiguous run.
+    """
+    return _diff_runs(
+        os.fspath(store),
+        before,
+        after,
+        include_unchanged=include_unchanged,
+        links=links,
+    )
 
 
 def purge_snapshots(store: "str | os.PathLike[str]", url: str) -> dict[str, Any]:

@@ -15,6 +15,7 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         cli::Command::Crawl(args) => crawl::run(*args).await?,
         cli::Command::Snapshot(args) => snapshot::run(&args, &mut std::io::stdout().lock())?,
+        cli::Command::Diff(args) => snapshot::diff(&args, &mut std::io::stdout().lock())?,
     }
 
     Ok(())

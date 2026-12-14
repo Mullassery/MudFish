@@ -1894,11 +1894,14 @@ name = "mudfish-snapshot"
 version = "0.1.7"
 dependencies = [
  "hex",
+ "mudfish-core",
+ "mudfish-parser",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "thiserror 2.0.20",
+ "url",
 ]
 
 [[package]]
