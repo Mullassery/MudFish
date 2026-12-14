@@ -18,7 +18,7 @@ use tokio::sync::{Mutex, Semaphore};
 use tracing::{debug, warn};
 use uuid::Uuid;
 
-mod snapshot;
+pub mod snapshot;
 
 use snapshot::{FetchedPage, Recorder};
 

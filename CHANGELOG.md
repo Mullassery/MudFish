@@ -10,6 +10,10 @@ breaking at any point.
 ## [Unreleased]
 
 ### Added
+- `mudfish_engine::snapshot` is public: `Recorder` (with `start_as` to record
+  another crawler's name), `FetchedPage` and `html_hashes`. Crawlers built from
+  MudFish's parts with their own worker loop write the same snapshot store as
+  `mudfish crawl`, so `mudfish diff` and other readers of the format work on it.
 - `include_html` (`CrawlConfig::include_html`, Python `include_html=True`, CLI
   `--include-html`): each HTML page carries `html`, the HTML MudFish parsed (the
   rendered DOM when `render_js` rendered it). Extractors such as QuillSift's

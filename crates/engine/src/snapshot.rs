@@ -1,6 +1,21 @@
 //! Records a crawl into a [`SnapshotStore`] when `CrawlConfig::snapshot_store`
 //! is set. Store I/O (SQLite and blob files) runs on Tokio's blocking pool so
 //! it never stalls the fetch workers.
+//!
+//! [`Recorder`] is public so crawlers built from MudFish's parts (their own
+//! worker loop over `mudfish-fetch` and `mudfish-frontier`) write the same
+//! store as `mudfish crawl`, and every reader of `docs/SNAPSHOT_FORMAT.md`
+//! (`mudfish diff`, QuillSift's `extract_changed`) works on it unchanged.
+//! Such a crawler, per page:
+//!
+//! 1. asks [`Recorder::validators`] and fetches with
+//!    `HttpFetcher::fetch_conditional`;
+//! 2. on a `304`, reads the earlier body with [`Recorder::stored_body`];
+//! 3. hashes the HTML it parsed with [`html_hashes`];
+//! 4. calls [`Recorder::record_fetched`], or [`Recorder::record_unfetched`]
+//!    for a page it skipped or could not fetch;
+//!
+//! and ends the run with [`Recorder::finish`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,13 +24,16 @@ use std::sync::Arc;
 
 use mudfish_core::{CrawlConfig, PageMetadata};
 use mudfish_fetch::Conditional;
-use mudfish_snapshot::{sha256_hex, Outcome, RunStatus, SnapshotRecord, SnapshotStore, Validators};
+use mudfish_snapshot::{sha256_hex, SnapshotRecord, SnapshotStore};
+pub use mudfish_snapshot::{Outcome, RunStatus, Validators};
 use tracing::warn;
 use url::Url;
 
-pub(crate) const CRAWLER: &str = concat!("mudfish/", env!("CARGO_PKG_VERSION"));
+/// `mudfish/<version>`, recorded as a run's `crawler` by [`Recorder::start`].
+pub const CRAWLER: &str = concat!("mudfish/", env!("CARGO_PKG_VERSION"));
 
-pub(crate) fn now_ms() -> u64 {
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -24,7 +42,7 @@ pub(crate) fn now_ms() -> u64 {
 
 /// SHA-256 of `{"canonical","description","title"}` as compact JSON with
 /// sorted keys, as `docs/SNAPSHOT_FORMAT.md` defines `metadata_sha256`.
-pub(crate) fn metadata_sha256(metadata: &PageMetadata) -> String {
+pub fn metadata_sha256(metadata: &PageMetadata) -> String {
     let fields: BTreeMap<&str, Option<&str>> = BTreeMap::from([
         ("canonical", metadata.canonical.as_ref().map(Url::as_str)),
         ("description", metadata.meta_description.as_deref()),
@@ -34,29 +52,55 @@ pub(crate) fn metadata_sha256(metadata: &PageMetadata) -> String {
     sha256_hex(json.as_bytes())
 }
 
+/// `text_sha256` and `metadata_sha256` of an HTML page, exactly as `mudfish
+/// crawl` computes them: from the HTML it parsed (the rendered DOM when the
+/// page was rendered) and the page's URL after redirects.
+pub fn html_hashes(html: &str, final_url: &Url) -> (String, String) {
+    let (parsed, text) = mudfish_parser::parse_html_with_text(html, final_url);
+    (
+        sha256_hex(text.as_bytes()),
+        metadata_sha256(&parsed.metadata),
+    )
+}
+
 /// What one successful fetch contributes to its snapshot.
-pub(crate) struct FetchedPage<'a> {
+pub struct FetchedPage<'a> {
+    /// The URL as queued: the page's identity in the store.
     pub url: &'a Url,
+    /// Link depth from the seed.
     pub depth: usize,
+    /// The page whose link queued this one.
     pub discovered_from: Option<&'a Url>,
+    /// Where the request ended after redirects.
     pub final_url: &'a Url,
+    /// The response status (`304` for a revalidated page).
     pub status_code: u16,
+    /// The response content type.
     pub content_type: Option<String>,
+    /// `http` or `browser`.
     pub fetched_via: &'static str,
+    /// When the response arrived (Unix ms).
     pub observed_at_ms: u64,
     /// The body as received, or the stored body a `304` confirmed.
     pub body: bytes::Bytes,
     /// The rendered DOM, when the page went through Chrome.
     pub rendered: Option<String>,
+    /// From [`html_hashes`], for an HTML page.
     pub text_sha256: Option<String>,
+    /// From [`html_hashes`], for an HTML page.
     pub metadata_sha256: Option<String>,
+    /// The response's `ETag`, for later revalidation.
     pub etag: Option<String>,
+    /// The response's `Last-Modified`, for later revalidation.
     pub last_modified: Option<String>,
     /// For a `304`: the snapshot whose body was confirmed.
     pub revalidated: Option<&'a Validators>,
 }
 
-pub(crate) struct Recorder {
+/// Writes one crawl run into a snapshot store. Write failures are logged,
+/// never returned, so a store problem does not stop the crawl; the run is
+/// then recorded as `failed` (see [`Recorder::write_failed`]).
+pub struct Recorder {
     store: Arc<SnapshotStore>,
     run_id: String,
     revalidate: bool,
@@ -65,12 +109,30 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    /// Opens the store and records the run as started.
+    /// Opens the store and records the run as started by `mudfish/<version>`.
+    ///
+    /// # Errors
+    /// Fails when the store cannot be opened or written.
     pub async fn start(
         dir: &Path,
         config: &CrawlConfig,
         run_id: String,
         seed: &Url,
+    ) -> anyhow::Result<Self> {
+        Self::start_as(dir, config, run_id, seed, CRAWLER).await
+    }
+
+    /// Like [`Recorder::start`], recording `crawler` (for example
+    /// `pytagmanager/0.7.0 (mudfish/0.1.7)`) as the run's crawler.
+    ///
+    /// # Errors
+    /// Fails when the store cannot be opened or written.
+    pub async fn start_as(
+        dir: &Path,
+        config: &CrawlConfig,
+        run_id: String,
+        seed: &Url,
+        crawler: &str,
     ) -> anyhow::Result<Self> {
         let config_json = serde_json::json!({
             "max_depth": config.max_depth,
@@ -83,11 +145,12 @@ impl Recorder {
         let dir = dir.to_path_buf();
         let seed = seed.to_string();
         let id = run_id.clone();
+        let crawler = crawler.to_owned();
         let store = tokio::task::spawn_blocking(move || -> anyhow::Result<SnapshotStore> {
             let store = SnapshotStore::open(&dir).map_err(|e| {
                 anyhow::anyhow!("cannot open snapshot store {}: {e}", dir.display())
             })?;
-            store.begin_run(&id, &seed, now_ms(), CRAWLER, &config_json)?;
+            store.begin_run(&id, &seed, now_ms(), &crawler, &config_json)?;
             Ok(store)
         })
         .await??;
@@ -99,6 +162,12 @@ impl Recorder {
         })
     }
 
+    /// The run's id.
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+
+    /// Whether any write failed, so the run's rows may be incomplete.
     pub fn write_failed(&self) -> bool {
         self.write_failed.load(Ordering::Relaxed)
     }
@@ -233,6 +302,18 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_hashes_match_the_crawl_path() {
+        let url = Url::parse("https://e.com/p").unwrap();
+        let html = "<html><head><title>T</title></head><body><p>Hello <b>world</b></p>\
+                    <script>ignored()</script></body></html>";
+        let (text, metadata) = html_hashes(html, &url);
+        let (parsed, visible) = mudfish_parser::parse_html_with_text(html, &url);
+        assert_eq!(text, sha256_hex(visible.as_bytes()));
+        assert_eq!(metadata, metadata_sha256(&parsed.metadata));
+        assert!(!visible.contains("ignored"));
+    }
 
     #[test]
     fn metadata_hash_is_sorted_compact_json() {
