@@ -83,6 +83,16 @@ pub struct CrawlConfig {
     /// and the seen-set survive process restarts; in-flight leases from a
     /// crash are requeued on startup. `None` keeps the in-memory frontier.
     pub frontier_state: Option<std::path::PathBuf>,
+    /// When `true`, each HTML page's [`crate::Page::html`] holds the HTML the
+    /// crawler parsed: the rendered DOM when the page went through Chrome
+    /// (`render_js`), otherwise the response body decoded as UTF-8. This lets
+    /// a downstream extractor (e.g. QuillSift's `parse_html`) work from the
+    /// same bytes instead of fetching every page again.
+    ///
+    /// Off by default: the result then holds every page in memory, up to
+    /// `max_urls` × `max_response_bytes` (a rendered DOM is not capped by
+    /// `max_response_bytes`).
+    pub include_html: bool,
 }
 
 impl Default for CrawlConfig {
@@ -122,6 +132,7 @@ impl Default for CrawlConfig {
             proxy_rotate_after: 50,
             chrome_path: None,
             frontier_state: None,
+            include_html: false,
         }
     }
 }

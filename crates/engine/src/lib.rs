@@ -278,7 +278,7 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                             .unwrap_or(false);
 
                         let mut fetched_via = FetchMethod::Http;
-                        let (metadata, links) = if is_html {
+                        let (metadata, links, html) = if is_html {
                             let body_str = String::from_utf8_lossy(&resp.body).into_owned();
 
                             // Escalate to a real browser render only for pages
@@ -319,7 +319,8 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                             };
 
                             let parsed = parse_html(&html_for_parse, &resp.final_url);
-                            (parsed.metadata, parsed.links)
+                            let html = config.include_html.then_some(html_for_parse);
+                            (parsed.metadata, parsed.links, html)
                         } else {
                             Default::default()
                         };
@@ -368,6 +369,7 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                                 crawler: concat!("mudfish/", env!("CARGO_PKG_VERSION")).to_string(),
                                 crawl_id: Some(crawl_id),
                             },
+                            html,
                         };
                         pages.lock().await.push(page);
                     }

@@ -32,6 +32,7 @@ fn args_for(url: String) -> CrawlArgs {
         proxy_rotate_after: 50,
         chrome_path: None,
         frontier_state: None,
+        include_html: false,
         output: OutputFormat::Json,
         out_file: None,
     }
@@ -241,4 +242,54 @@ async fn max_urls_is_a_hard_cap_under_concurrency() {
             .map(|p| p.url.path().to_string())
             .collect::<Vec<_>>()
     );
+}
+
+#[tokio::test]
+async fn include_html_returns_the_parsed_html_for_html_pages_only() {
+    let server = MockServer::start().await;
+    let home = r#"<html><head><title>Home</title></head>
+        <body><a href="/notes.txt">Notes</a></body></html>"#;
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(html_response(home))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/notes.txt"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("plain text"))
+        .mount(&server)
+        .await;
+
+    let mut args = args_for(format!("{}/", server.uri()));
+    args.include_html = true;
+    let result = crawl::execute(&args).await.unwrap();
+
+    let seed = result.pages.iter().find(|p| p.depth == 0).unwrap();
+    assert_eq!(seed.html.as_deref(), Some(home));
+    let notes = result
+        .pages
+        .iter()
+        .find(|p| p.url.path() == "/notes.txt")
+        .unwrap();
+    assert!(notes.html.is_none(), "non-HTML responses carry no html");
+    let json = serde_json::to_value(seed).unwrap();
+    assert_eq!(json["html"].as_str(), Some(home));
+}
+
+#[tokio::test]
+async fn html_is_omitted_by_default() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(html_response(HOME_PAGE))
+        .mount(&server)
+        .await;
+
+    let result = crawl::execute(&args_for(format!("{}/", server.uri())))
+        .await
+        .unwrap();
+    let seed = result.pages.iter().find(|p| p.depth == 0).unwrap();
+    assert!(seed.html.is_none());
+    let json = serde_json::to_value(seed).unwrap();
+    assert!(json.get("html").is_none(), "no html key unless requested");
 }

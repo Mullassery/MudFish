@@ -115,6 +115,7 @@ Options:
       --allow-private-networks             Permit loopback/private targets (internal use only)
       --render-js                          Re-render JS-dependent pages in headless Chrome (needs Chrome; slow)
       --render-settle-ms <MS>              Settle time before capturing a rendered page [default: 2000]
+      --include-html                       Add each HTML page's parsed HTML to json/jsonl output as `html`
       --output <summary|json|jsonl>        Output format [default: summary]
       --out-file <PATH>                    Write to a file instead of stdout
 ```
@@ -122,6 +123,36 @@ Options:
 ### Python
 
 `mudfish.crawl()` takes the same options as keyword arguments (`depth`, `concurrency`, `per_host_concurrency`, `same_domain`, `max_urls`, `max_duration_secs`, `timeout_secs`, `request_delay_ms`, `per_host_rate`, `per_host_burst`, `max_retries`, `retry_base_ms`, `retry_max_ms`, `max_response_bytes`, `respect_robots`, `allow_private_networks`, `render_js`, `render_settle_ms`). It blocks until the crawl finishes (or a budget is hit) and returns a typed `CrawlResult`; the GIL is released while it runs. `mudfish.crawl_async()` (plus the reusable `mudfish.Crawler`) is the `asyncio`-friendly surface over the same engine. Full object reference and limitations: `crates/python/README.md`.
+
+## Handing pages to an extractor
+
+Set `include_html=True` (CLI: `--include-html`) and each HTML page carries
+`html`: exactly what MudFish parsed. That is the rendered DOM when `render_js`
+rendered the page, otherwise the response body. An extractor can then work
+from the same bytes, with no second fetch:
+
+```python
+import mudfish
+import quillsift
+
+result = mudfish.crawl("https://example.com", depth=2, max_urls=50, include_html=True)
+for page in result:
+    if page.html is None:      # not an HTML response
+        continue
+    doc = quillsift.parse_html(page.html, base_url=page.final_url, format="json")
+    print(page.final_url, doc["metadata"]["title"], len(doc["text"]))
+```
+
+Compared with crawling and then calling `quillsift.fetch` on each URL, this
+downloads every page once, keeps JavaScript-rendered content, stays under
+MudFish's robots.txt and politeness rules, and keeps the extracted text tied to
+the page's `provenance`. For pages fetched over plain HTTP, `html` is the body
+decoded as UTF-8, so its SHA-256 matches `provenance.content_sha256` unless the
+body was not valid UTF-8.
+
+`include_html` is off by default because the result holds every page in
+memory: up to `max_urls` × `max_response_bytes`, and a rendered DOM is not
+capped by `max_response_bytes`. Keep `max_urls` bounded when you turn it on.
 
 ## Provenance
 
