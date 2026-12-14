@@ -1779,6 +1779,7 @@ dependencies = [
  "clap",
  "mudfish-core",
  "mudfish-engine",
+ "mudfish-snapshot",
  "serde_json",
  "tokio",
  "tracing",
@@ -1818,12 +1819,15 @@ name = "mudfish-engine"
 version = "0.1.7"
 dependencies = [
  "anyhow",
+ "bytes",
  "hex",
  "mudfish-browser",
  "mudfish-core",
  "mudfish-fetch",
  "mudfish-frontier",
  "mudfish-parser",
+ "mudfish-snapshot",
+ "serde_json",
  "sha2",
  "tokio",
  "tracing",
@@ -1865,6 +1869,7 @@ name = "mudfish-parser"
 version = "0.1.7"
 dependencies = [
  "criterion",
+ "ego-tree",
  "mudfish-core",
  "scraper",
  "url",
@@ -1877,10 +1882,23 @@ dependencies = [
  "mudfish-core",
  "mudfish-engine",
  "mudfish-parser",
+ "mudfish-snapshot",
  "pyo3",
  "pythonize",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "mudfish-snapshot"
+version = "0.1.7"
+dependencies = [
+ "hex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.20",
 ]
 
 [[package]]

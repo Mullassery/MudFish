@@ -38,14 +38,75 @@ pub fn extract_fields(
 }
 
 pub fn parse_html(html: &str, base_url: &Url) -> ParsedPage {
+    parse_document(&Html::parse_document(html), base_url)
+}
+
+/// [`parse_html`] plus the page's normalized visible text (see
+/// [`visible_text`]), from one parse.
+pub fn parse_html_with_text(html: &str, base_url: &Url) -> (ParsedPage, String) {
     let document = Html::parse_document(html);
+    let text = document_visible_text(&document);
+    (parse_document(&document, base_url), text)
+}
 
-    let title = select_text(&document, "title");
-    let meta_description = select_meta_content(&document, "description");
+/// Elements whose text is never shown to a reader.
+const INVISIBLE_ELEMENTS: &[&str] = &[
+    "script", "style", "noscript", "template", "svg", "canvas", "iframe",
+];
+
+/// The page's normalized visible text, as defined by the snapshot format:
+/// the text of `<body>` (the whole document when there is none), skipping
+/// [`INVISIBLE_ELEMENTS`], with whitespace runs collapsed to one space and
+/// the result trimmed. Stable across fetches of unchanged content, so its
+/// hash is a change signal where the raw body's is not.
+pub fn visible_text(html: &str) -> String {
+    document_visible_text(&Html::parse_document(html))
+}
+
+fn document_visible_text(document: &Html) -> String {
+    let root = Selector::parse("body")
+        .ok()
+        .and_then(|selector| document.select(&selector).next())
+        .map(|body| *body)
+        .unwrap_or_else(|| document.tree.root());
+    let mut raw = String::new();
+    collect_visible(root, &mut raw);
+    let mut out = String::with_capacity(raw.len());
+    for word in raw.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+fn collect_visible(node: ego_tree::NodeRef<'_, scraper::Node>, out: &mut String) {
+    for child in node.children() {
+        match child.value() {
+            scraper::Node::Text(text) => {
+                out.push_str(text);
+            }
+            // A space at every element boundary keeps text from adjacent
+            // tags apart (`<p>a</p><p>b</p>` is "a b"). It also splits words
+            // across inline tags (`a<b>b</b>` is "a b"); that is harmless for
+            // a change signal and keeps the definition simple to reproduce.
+            scraper::Node::Element(element) if !INVISIBLE_ELEMENTS.contains(&element.name()) => {
+                out.push(' ');
+                collect_visible(child, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn parse_document(document: &Html, base_url: &Url) -> ParsedPage {
+    let title = select_text(document, "title");
+    let meta_description = select_meta_content(document, "description");
     let canonical =
-        select_link_href(&document, "canonical").and_then(|href| resolve(base_url, &href));
+        select_link_href(document, "canonical").and_then(|href| resolve(base_url, &href));
 
-    let links = extract_links(&document, base_url);
+    let links = extract_links(document, base_url);
 
     ParsedPage {
         metadata: PageMetadata {
@@ -297,6 +358,43 @@ mod tests {
     fn does_not_flag_sparse_page_with_no_script_at_all() {
         let no_script = "<html><body><img src=\"/hero.jpg\"></body></html>";
         assert!(!static_html_looks_js_dependent(no_script));
+    }
+}
+
+#[cfg(test)]
+mod visible_text_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_body_text_and_drops_invisible_elements() {
+        let html = r#"<html><head><title>T</title><style>p{}</style></head><body>
+            <h1>Hello</h1><p>first</p><p>second   line</p>
+            <script>var x = 1;</script><noscript>enable js</noscript>
+            <svg><text>logo</text></svg><template><p>t</p></template>
+        </body></html>"#;
+        assert_eq!(visible_text(html), "Hello first second line");
+    }
+
+    #[test]
+    fn markup_only_changes_do_not_change_the_text() {
+        let a = r#"<body><div class="a1" data-nonce="123"><p>Price: 10</p></div><script>t=1</script></body>"#;
+        let b = r#"<body>
+          <div class="z9" data-nonce="456">  <p>Price:   10</p> </div><script>t=2</script></body>"#;
+        assert_eq!(visible_text(a), visible_text(b));
+        assert_ne!(
+            visible_text(a),
+            visible_text("<body><p>Price: 11</p></body>")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_the_whole_document_and_shares_one_parse() {
+        assert_eq!(visible_text("just text"), "just text");
+        let base = Url::parse("https://e.com/").unwrap();
+        let (parsed, text) = parse_html_with_text(r#"<title>T</title><a href="/x">go</a>"#, &base);
+        assert_eq!(text, "go");
+        assert_eq!(parsed.metadata.title.as_deref(), Some("T"));
+        assert_eq!(parsed.links.len(), 1);
     }
 }
 

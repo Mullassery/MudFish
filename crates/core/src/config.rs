@@ -93,6 +93,15 @@ pub struct CrawlConfig {
     /// `max_urls` × `max_response_bytes` (a rendered DOM is not capped by
     /// `max_response_bytes`).
     pub include_html: bool,
+    /// Directory of a snapshot store (see `docs/SNAPSHOT_FORMAT.md`). When
+    /// set, the crawl is recorded as a run, each page it reaches as a
+    /// snapshot, and each distinct body once by its SHA-256, so later runs
+    /// can be compared with this one. `None` records nothing.
+    pub snapshot_store: Option<std::path::PathBuf>,
+    /// With a snapshot store, send `If-None-Match` / `If-Modified-Since`
+    /// from the page's last stored 200 response. A `304` reuses the stored
+    /// body (parsed for links as usual) instead of downloading it again.
+    pub revalidate: bool,
 }
 
 impl Default for CrawlConfig {
@@ -133,6 +142,8 @@ impl Default for CrawlConfig {
             chrome_path: None,
             frontier_state: None,
             include_html: false,
+            snapshot_store: None,
+            revalidate: true,
         }
     }
 }

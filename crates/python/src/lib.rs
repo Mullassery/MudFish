@@ -37,6 +37,8 @@ use url::Url;
     proxy_rotate_after = 50,
     chrome_path = None,
     include_html = false,
+    snapshot_store = None,
+    revalidate = true,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn crawl<'py>(
@@ -64,6 +66,8 @@ fn crawl<'py>(
     proxy_rotate_after: u32,
     chrome_path: Option<String>,
     include_html: bool,
+    snapshot_store: Option<std::path::PathBuf>,
+    revalidate: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let seed = Url::parse(&url).map_err(|e| PyValueError::new_err(format!("invalid url: {e}")))?;
 
@@ -89,6 +93,8 @@ fn crawl<'py>(
         proxy_rotate_after,
         chrome_path,
         include_html,
+        snapshot_store,
+        revalidate,
         max_urls: Some(max_urls),
         max_duration: max_duration_secs.map(Duration::from_secs),
         ..CrawlConfig::default()
@@ -117,9 +123,77 @@ fn extract_fields(
     Ok(mudfish_parser::extract_fields(html, &schema))
 }
 
+/// Opens an existing snapshot store; a missing one is a `ValueError`
+/// rather than a new empty store.
+fn open_store(store: &std::path::Path) -> PyResult<mudfish_snapshot::SnapshotStore> {
+    if !store.join("snapshots.sqlite").is_file() {
+        return Err(PyValueError::new_err(format!(
+            "{} is not a snapshot store",
+            store.display()
+        )));
+    }
+    mudfish_snapshot::SnapshotStore::open(store).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+}
+
+/// The key a page has in the store: the URL as the crawler normalizes it.
+fn page_key(url: &str) -> String {
+    match Url::parse(url) {
+        Ok(parsed) => {
+            mudfish_core::normalize_url(&parsed, &mudfish_core::NormalizationOptions::default())
+                .to_string()
+        }
+        Err(_) => url.to_owned(),
+    }
+}
+
+fn store_err(e: mudfish_snapshot::SnapshotError) -> PyErr {
+    match e {
+        mudfish_snapshot::SnapshotError::Format(message) => PyValueError::new_err(message),
+        other => PyRuntimeError::new_err(other.to_string()),
+    }
+}
+
+/// Every run recorded in the snapshot store, oldest first, as dicts.
+#[pyfunction]
+fn snapshot_runs<'py>(py: Python<'py>, store: std::path::PathBuf) -> PyResult<Bound<'py, PyAny>> {
+    let runs = py.detach(|| open_store(&store)?.runs().map_err(store_err))?;
+    Ok(pythonize::pythonize(py, &runs)?)
+}
+
+/// Every snapshot of one page, oldest first, as dicts.
+#[pyfunction]
+fn snapshot_history<'py>(
+    py: Python<'py>,
+    store: std::path::PathBuf,
+    url: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let key = page_key(url);
+    let history = py.detach(|| open_store(&store)?.history(&key).map_err(store_err))?;
+    Ok(pythonize::pythonize(py, &history)?)
+}
+
+/// Deletes a page's stored content, keeping its history as a tombstone.
+#[pyfunction]
+fn purge_snapshots<'py>(
+    py: Python<'py>,
+    store: std::path::PathBuf,
+    url: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let key = page_key(url);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let report = py.detach(|| open_store(&store)?.purge_page(&key, now).map_err(store_err))?;
+    Ok(pythonize::pythonize(py, &report)?)
+}
+
 #[pymodule]
 fn _mudfish(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crawl, m)?)?;
     m.add_function(wrap_pyfunction!(extract_fields, m)?)?;
+    m.add_function(wrap_pyfunction!(snapshot_runs, m)?)?;
+    m.add_function(wrap_pyfunction!(snapshot_history, m)?)?;
+    m.add_function(wrap_pyfunction!(purge_snapshots, m)?)?;
     Ok(())
 }

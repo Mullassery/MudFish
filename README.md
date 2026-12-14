@@ -154,6 +154,63 @@ body was not valid UTF-8.
 memory: up to `max_urls` × `max_response_bytes`, and a rendered DOM is not
 capped by `max_response_bytes`. Keep `max_urls` bounded when you turn it on.
 
+## Snapshots: recording crawls over time
+
+Point repeated crawls at the same snapshot store and MudFish keeps a history
+you can compare later:
+
+```bash
+mudfish crawl https://example.com --depth 2 --snapshot-store ./snaps
+# ...a week later...
+mudfish crawl https://example.com --depth 2 --snapshot-store ./snaps
+mudfish snapshot --store ./snaps runs
+mudfish snapshot --store ./snaps history https://example.com/pricing
+```
+
+```python
+mudfish.crawl("https://example.com", depth=2, snapshot_store="./snaps")
+mudfish.snapshot_runs("./snaps")                 # one dict per crawl
+mudfish.snapshot_history("./snaps", "https://example.com/pricing")
+```
+
+The store is a directory holding a SQLite database and the page bodies.
+
+- **Each crawl is a run** with its coverage: `complete`, or `truncated` with
+  the budget that stopped it (`max_urls`, `max_duration`). A page missing from
+  a truncated run was not observed; that is not evidence it was removed.
+- **Each page reached is a snapshot**: its outcome (`fetched`, `not_modified`,
+  `fetch_error`, `robots_disallowed`, `host_unavailable`), status, redirect
+  target, `ETag`/`Last-Modified`, and hashes.
+- **Use `text_sha256` to tell whether content changed.** It hashes the page's
+  normalized visible text, so a new timestamp, nonce or ad slot in the markup
+  does not count as a change; `body_sha256` hashes the exact bytes, which differ
+  on almost every fetch. `metadata_sha256` covers the title, description and
+  canonical URL.
+- **Bodies are stored once per SHA-256**, so pages that did not change cost
+  nothing to keep.
+- **Unchanged pages are not downloaded again.** MudFish sends the stored
+  `ETag`/`Last-Modified`. A server that answers `304 Not Modified` gets
+  recorded as `not_modified`, and the stored body is parsed for links as usual. The
+  crawl's `Page` then has `status_code` 304 and `provenance.revalidated_from`
+  naming the earlier crawl. Turn this off with `--no-revalidate` /
+  `revalidate=False`.
+
+To remove a page's content, for example when a person asks for their data to
+be erased, purge it:
+
+```bash
+mudfish snapshot --store ./snaps purge https://example.com/team/jane
+```
+
+(Python: `mudfish.purge_snapshots("./snaps", url)`.) This deletes its stored
+bodies and keeps the history rows and hashes, so the record of when it was
+seen stays consistent. Later crawls still record the page but never store its
+content again. Purging cannot be undone.
+
+The format is specified in [docs/SNAPSHOT_FORMAT.md](docs/SNAPSHOT_FORMAT.md);
+other tools should read the store through that document. Comparing two runs
+(`mudfish diff`) is planned next.
+
 ## Provenance
 
 Every crawled page carries a `provenance` block, so content extracted from it
@@ -166,6 +223,7 @@ Every crawled page carries a `provenance` block, so content extracted from it
 | `robots` | `allowed` when robots.txt was checked, `not_checked` when `respect_robots` is off |
 | `discovered_from` | The page whose link led here; empty for the seed |
 | `crawler`, `crawl_id` | `mudfish/<version>` and the crawl's id |
+| `revalidated_from` | With a snapshot store: the crawl whose stored body a `304` reused; absent otherwise |
 
 Public pages can still contain personal data. Provenance lets you find and remove
 what was extracted from a page when a person asks. It does not decide whether

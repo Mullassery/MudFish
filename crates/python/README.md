@@ -27,7 +27,7 @@ for page in result:                          # CrawlResult is iterable over its 
 | Object | Fields |
 |---|---|
 | `CrawlResult` | `crawl_id`, `pages: list[Page]`, `errors: list[CrawlError]`, `stats: CrawlStats` — iterable over `pages`, `len()` is the page count, plus `ok_pages` |
-| `Page` | `url`, `final_url`, `status_code`, `content_type`, `depth`, `metadata: PageMetadata`, `links: list[Link]`, `body_bytes`, `fetched_via: FetchMethod`, `provenance: Provenance`, `html: Optional[str]` (set when `include_html=True`) — helpers `title`, `is_ok` |
+| `Page` | `url`, `final_url`, `status_code`, `content_type`, `depth`, `metadata: PageMetadata`, `links: list[Link]`, `body_bytes`, `fetched_via: FetchMethod`, `provenance: Provenance`, `html: Optional[str]` (set when `include_html=True`) — helpers `title`, `is_ok` (2xx, or a 304 that reused a stored body) |
 | `PageMetadata` | `title`, `meta_description`, `canonical` |
 | `Link` | `url`, `anchor_text`, `rel` |
 | `CrawlError` | `url`, `message` |
@@ -104,6 +104,8 @@ All keyword-only, matching the CLI's flags (also available as the `CrawlOptions`
 | `proxy_rotate_after` | `50` | Requests through a proxy before rotating to the next |
 | `chrome_path` | `None` | Explicit Chrome/`chrome-headless-shell` binary for `render_js`; defaults to the bundled binary, then host autodetection |
 | `include_html` | `False` | Keep each HTML page's parsed HTML (the rendered DOM when `render_js` rendered it) on `Page.html`, e.g. for `quillsift.parse_html`. Holds every page in memory |
+| `snapshot_store` | `None` | Directory of a snapshot store: record this crawl as a run, each page as a snapshot and each distinct body once, so crawls can be compared over time. See the main README's "Snapshots" section |
+| `revalidate` | `True` | With `snapshot_store`, ask the server whether each page changed since its last stored response; a `304` reuses the stored body (`status_code` 304, `provenance.revalidated_from` set) |
 
 ## Limitations
 

@@ -1,0 +1,20 @@
+[package]
+name = "mudfish-snapshot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Snapshot store for MudFish Crawler: crawl runs, page snapshots and content-addressed page bodies"
+
+[lib]
+name = "mudfish_snapshot"
+
+[dependencies]
+hex = "0.4"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.10"
+thiserror = "2.0.20"
+
+[dev-dependencies]
+serde_json = "1.0.151"

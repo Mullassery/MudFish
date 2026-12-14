@@ -9,7 +9,7 @@ pub mod status;
 
 pub use challenge::{detect_challenge, ChallengeSignal};
 pub use error::FetchError;
-pub use fetcher::{FetchResponse, HttpFetcher};
+pub use fetcher::{Conditional, FetchResponse, HttpFetcher};
 pub use health::{CircuitState, DomainHealthTracker, DomainStats};
 pub use politeness::PolitenessManager;
 pub use robots::RobotsManager;
