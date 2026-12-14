@@ -207,9 +207,60 @@ bodies and keeps the history rows and hashes, so the record of when it was
 seen stays consistent. Later crawls still record the page but never store its
 content again. Purging cannot be undone.
 
-The format is specified in [docs/SNAPSHOT_FORMAT.md](docs/SNAPSHOT_FORMAT.md);
-other tools should read the store through that document. Comparing two runs
-(`mudfish diff`) is planned next.
+### Comparing two crawls
+
+`mudfish diff` compares two runs, by default the last two:
+
+```console
+$ mudfish diff --store ./snaps
+before  ad99bad5-... (complete)
+after   efb53327-... (complete)
+
+new_page           1
+removed            1
+content_changed    2
+
+content_changed    https://example.com/  [links +1 -0, status 200]
+content_changed    https://example.com/pricing  [status 200]
+removed            https://example.com/old-offer  [status 404]
+new_page           https://example.com/new-product  [status 200]
+```
+
+```python
+changes = mudfish.diff("./snaps")                      # previous vs latest
+changes = mudfish.diff("./snaps", "ad99bad5", "latest", include_unchanged=True)
+for page in changes["pages"]:
+    print(page["change"], page["url"], page["links"])
+```
+
+Runs are named by id, a unique prefix of one, `previous` or `latest`.
+`--output json` (and the Python dict) include both snapshots of every page
+listed. Each page gets one change:
+
+| Change | Meaning |
+| --- | --- |
+| `content_changed` | The visible text differs (the bytes, for non-HTML) |
+| `metadata_changed` | Same text; title, description or canonical differs |
+| `links_changed` | Same text and metadata; links were added or removed |
+| `redirected` | Otherwise the same, but it now ends at a different URL |
+| `new_page` / `newly_observed` | Seen for the first time; `newly_observed` when the earlier run was incomplete, so it may have existed already |
+| `removed` | Now answers 404 or 410 |
+| `unavailable` / `blocked` | Worked before; now errors (5xx, timeout, ...) / robots.txt forbids it |
+| `recovered` | Was unavailable, gone or blocked; works again |
+| `unlinked` | Not reached this time although the crawl finished: nothing visited links to it any more. It may still exist |
+| `not_observed` | Not reached because the later crawl was cut short. Says nothing about the page |
+| `new_unavailable`, `still_unavailable`, `unchanged` | Self-explanatory; the last two are only listed with `--include-unchanged` |
+
+Every flag that applies is reported too (`content_changed`, `metadata_changed`,
+`redirected`, and added and removed `links`), not only the main change.
+
+**A missing page is never reported as removed.** Only a 404 or 410 says a page
+is gone. If either crawl stopped early (`max_urls`, `max_duration`), the
+summary says so and missing pages are `not_observed`.
+
+The format is specified in [docs/SNAPSHOT_FORMAT.md](docs/SNAPSHOT_FORMAT.md),
+including the exact comparison rules; other tools should read the store
+through that document.
 
 ## Provenance
 

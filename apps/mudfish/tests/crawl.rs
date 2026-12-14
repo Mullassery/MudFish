@@ -551,3 +551,117 @@ async fn purged_pages_are_not_stored_or_revalidated_again() {
 
     let _ = std::fs::remove_dir_all(store_dir);
 }
+
+#[tokio::test]
+async fn diff_reports_what_changed_between_two_crawls() {
+    let server = MockServer::start().await;
+    let store_dir = temp_store_dir();
+    mount_site(&server, "Version one", "n1", 200).await;
+    let mut args = args_for(format!("{}/", server.uri()));
+    args.snapshot_store = Some(store_dir.clone());
+    crawl::execute(&args).await.unwrap();
+
+    // Second crawl: /about text changes, /news only changes markup, /gone
+    // now 404s, and home is revalidated (304).
+    server.reset().await;
+    mount_site(&server, "Version two", "n2", 404).await;
+    crawl::execute(&args).await.unwrap();
+
+    let diff_args = |output| mudfish::cli::DiffArgs {
+        store: store_dir.clone(),
+        before: "previous".into(),
+        after: "latest".into(),
+        include_unchanged: false,
+        no_links: false,
+        output,
+    };
+    let mut out = Vec::new();
+    mudfish::snapshot::diff(&diff_args(mudfish::cli::DiffFormat::Json), &mut out).unwrap();
+    let diff: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(diff["both_complete"], true);
+    let change = |p: &str| {
+        diff["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|page| page["url"].as_str().unwrap().ends_with(p))
+            .map(|page| page["change"].as_str().unwrap().to_owned())
+            .unwrap_or_else(|| "unlisted".into())
+    };
+    assert_eq!(change("/about"), "content_changed");
+    assert_eq!(change("/gone"), "removed");
+    assert_eq!(
+        change("/news"),
+        "unlisted",
+        "markup-only churn is unchanged"
+    );
+    assert_eq!(
+        change("/private"),
+        "unlisted",
+        "still blocked is not a change"
+    );
+    assert_eq!(diff["summary"]["unchanged"], 2, "home (304) and news");
+    assert_eq!(diff["summary"]["still_unavailable"], 1, "private");
+
+    let mut text = Vec::new();
+    mudfish::snapshot::diff(&diff_args(mudfish::cli::DiffFormat::Summary), &mut text).unwrap();
+    let text = String::from_utf8(text).unwrap();
+    assert!(text.contains("content_changed    1"), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("removed") && l.ends_with("[status 404]")),
+        "{text}"
+    );
+    assert!(!text.contains("note:"), "both runs complete");
+
+    let _ = std::fs::remove_dir_all(store_dir);
+}
+
+#[tokio::test]
+async fn diff_after_a_truncated_crawl_does_not_report_removals() {
+    let server = MockServer::start().await;
+    let store_dir = temp_store_dir();
+    mount_site(&server, "Same", "n1", 200).await;
+    let mut args = args_for(format!("{}/", server.uri()));
+    args.snapshot_store = Some(store_dir.clone());
+    args.concurrency = 1;
+    crawl::execute(&args).await.unwrap();
+    args.max_urls = 1;
+    crawl::execute(&args).await.unwrap();
+
+    let store = mudfish_snapshot::SnapshotStore::open(&store_dir).unwrap();
+    let diff = store
+        .diff(
+            "previous",
+            "latest",
+            mudfish_snapshot::DiffOptions::default(),
+        )
+        .unwrap();
+    assert!(!diff.both_complete);
+    assert!(!diff
+        .summary
+        .contains_key(&mudfish_snapshot::Change::Removed));
+    assert!(!diff
+        .summary
+        .contains_key(&mudfish_snapshot::Change::Unlinked));
+    assert_eq!(diff.summary[&mudfish_snapshot::Change::NotObserved], 4);
+
+    let mut text = Vec::new();
+    mudfish::snapshot::diff(
+        &mudfish::cli::DiffArgs {
+            store: store_dir.clone(),
+            before: "previous".into(),
+            after: "latest".into(),
+            include_unchanged: false,
+            no_links: false,
+            output: mudfish::cli::DiffFormat::Summary,
+        },
+        &mut text,
+    )
+    .unwrap();
+    assert!(String::from_utf8(text)
+        .unwrap()
+        .contains("note: a run did not finish complete"));
+
+    let _ = std::fs::remove_dir_all(store_dir);
+}

@@ -29,6 +29,13 @@ breaking at any point.
   `snapshot_runs`, `snapshot_history`, `purge_snapshots`. Purging deletes a
   page's stored bodies and keeps its history as a tombstone.
 - `mudfish_parser::visible_text` and `parse_html_with_text`.
+- `mudfish diff --store DIR [BEFORE] [AFTER]` and Python `mudfish.diff(store,
+  before="previous", after="latest")` compare two runs. Each page gets one
+  change (`new_page`, `removed`, `content_changed`, `metadata_changed`,
+  `links_changed`, `redirected`, `unavailable`, `recovered`, ...) plus flags and
+  added/removed links. Coverage-aware: only a 404/410 is `removed`, and pages
+  missing from an incomplete run are `not_observed`. Rules in
+  `docs/SNAPSHOT_FORMAT.md`.
 
 ### Changed
 - Python `Page.is_ok` is also true for a `304` that reused a stored body.

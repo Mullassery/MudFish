@@ -19,6 +19,46 @@ pub enum Command {
     Crawl(Box<CrawlArgs>),
     /// Inspect or purge a snapshot store written by `crawl --snapshot-store`.
     Snapshot(SnapshotArgs),
+    /// Compare two crawl runs in a snapshot store: what appeared, changed,
+    /// broke or disappeared.
+    Diff(DiffArgs),
+}
+
+#[derive(clap::Args)]
+pub struct DiffArgs {
+    /// The snapshot store directory.
+    #[arg(long)]
+    pub store: PathBuf,
+
+    /// The earlier run: a run id, a unique prefix of one, `previous` or
+    /// `latest`.
+    #[arg(default_value = "previous")]
+    pub before: String,
+
+    /// The later run (same forms as BEFORE).
+    #[arg(default_value = "latest")]
+    pub after: String,
+
+    /// Also list unchanged and still-unavailable pages.
+    #[arg(long)]
+    pub include_unchanged: bool,
+
+    /// Do not parse stored pages to report added and removed links.
+    #[arg(long)]
+    pub no_links: bool,
+
+    /// Output format: `summary` (default) or `json`.
+    #[arg(long, value_enum, default_value_t = DiffFormat::Summary)]
+    pub output: DiffFormat,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum DiffFormat {
+    /// Counts per change, then one line per changed page.
+    Summary,
+    /// The whole comparison as one JSON object, including both snapshots
+    /// of every listed page.
+    Json,
 }
 
 #[derive(clap::Args)]

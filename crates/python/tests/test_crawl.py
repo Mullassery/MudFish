@@ -276,3 +276,25 @@ def test_snapshot_functions_reject_missing_stores_and_pages(server: str, tmp_pat
     assert mudfish.snapshot_history(store, server + "/never") == []
     with pytest.raises(ValueError):
         mudfish.purge_snapshots(store, server + "/never")
+
+
+def test_diff_compares_two_runs(server: str, tmp_path) -> None:
+    store = tmp_path / "snaps"
+    first = mudfish.crawl(server + "/", depth=1, allow_private_networks=True, snapshot_store=store)
+    second = mudfish.crawl(server + "/", depth=1, allow_private_networks=True, snapshot_store=store)
+
+    result = mudfish.diff(store)
+    assert result["before"]["run_id"] == first.crawl_id
+    assert result["after"]["run_id"] == second.crawl_id
+    assert result["both_complete"] is True
+    assert result["summary"] == {"unchanged": 2}
+    assert result["pages"] == []
+
+    full = mudfish.diff(store, first.crawl_id[:8], "latest", include_unchanged=True, links=False)
+    assert sorted(p["url"] for p in full["pages"]) == [server + "/", server + "/about"]
+    assert all(p["change"] == "unchanged" and p["before"] and p["after"] for p in full["pages"])
+
+    with pytest.raises(ValueError, match="no run matches"):
+        mudfish.diff(store, "nope")
+    with pytest.raises(ValueError):
+        mudfish.diff(tmp_path / "missing")

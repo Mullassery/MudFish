@@ -11,10 +11,13 @@ name = "mudfish_snapshot"
 
 [dependencies]
 hex = "0.4"
+mudfish-core = { version = "0.1.7", path = "../core" }
+mudfish-parser = { version = "0.1.7", path = "../parser" }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.10"
 thiserror = "2.0.20"
+url = "2.5.8"
 
 [dev-dependencies]
 serde_json = "1.0.151"
