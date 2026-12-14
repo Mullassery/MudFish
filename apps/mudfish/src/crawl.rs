@@ -33,6 +33,8 @@ fn build_config(args: &CrawlArgs) -> anyhow::Result<CrawlConfig> {
             .map(|p| p.to_string_lossy().into_owned()),
         frontier_state: args.frontier_state.clone(),
         include_html: args.include_html,
+        snapshot_store: args.snapshot_store.clone(),
+        revalidate: !args.no_revalidate,
         max_urls: Some(args.max_urls),
         max_duration: args.max_duration_secs.map(Duration::from_secs),
         ..CrawlConfig::default()

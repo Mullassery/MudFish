@@ -7,6 +7,7 @@ members = [
     "crates/parser",
     "crates/engine",
     "crates/browser",
+    "crates/snapshot",
     "crates/python",
     "apps/mudfish",
 ]

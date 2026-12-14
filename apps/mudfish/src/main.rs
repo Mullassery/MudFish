@@ -1,5 +1,5 @@
 use clap::Parser;
-use mudfish::{cli, crawl};
+use mudfish::{cli, crawl, snapshot};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -13,7 +13,8 @@ async fn main() -> anyhow::Result<()> {
     let cli = cli::Cli::parse();
 
     match cli.command {
-        cli::Command::Crawl(args) => crawl::run(args).await?,
+        cli::Command::Crawl(args) => crawl::run(*args).await?,
+        cli::Command::Snapshot(args) => snapshot::run(&args, &mut std::io::stdout().lock())?,
     }
 
     Ok(())

@@ -16,7 +16,36 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Crawl a website starting from a seed URL.
-    Crawl(CrawlArgs),
+    Crawl(Box<CrawlArgs>),
+    /// Inspect or purge a snapshot store written by `crawl --snapshot-store`.
+    Snapshot(SnapshotArgs),
+}
+
+#[derive(clap::Args)]
+pub struct SnapshotArgs {
+    /// The snapshot store directory.
+    #[arg(long)]
+    pub store: PathBuf,
+
+    #[command(subcommand)]
+    pub command: SnapshotCommand,
+}
+
+#[derive(Subcommand)]
+pub enum SnapshotCommand {
+    /// List recorded crawl runs, oldest first, as JSON lines.
+    Runs,
+    /// List every snapshot of one page, oldest first, as JSON lines.
+    History {
+        /// The page URL (normalized the way the crawler normalizes it).
+        url: String,
+    },
+    /// Delete a page's stored content, keeping its history as a tombstone.
+    /// Prints what was removed as JSON.
+    Purge {
+        /// The page URL (normalized the way the crawler normalizes it).
+        url: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -141,6 +170,17 @@ pub struct CrawlArgs {
     /// extractor such as QuillSift. Holds every page in memory.
     #[arg(long)]
     pub include_html: bool,
+
+    /// Record this crawl in a snapshot store directory (created if needed):
+    /// the run, one snapshot per page, and each distinct body once. See
+    /// docs/SNAPSHOT_FORMAT.md.
+    #[arg(long)]
+    pub snapshot_store: Option<PathBuf>,
+
+    /// With `--snapshot-store`, always download pages instead of sending
+    /// `If-None-Match`/`If-Modified-Since` from the last stored response.
+    #[arg(long, requires = "snapshot_store")]
+    pub no_revalidate: bool,
 
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Summary)]

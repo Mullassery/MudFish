@@ -20,6 +20,36 @@ pub struct FetchResponse {
     pub body: Bytes,
 }
 
+/// Validators from an earlier response, sent so the server can answer
+/// `304 Not Modified` instead of the body.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Conditional {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+impl Conditional {
+    fn apply(&self, mut request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        // A stored validator that is not a valid header value is skipped:
+        // the request then simply downloads the page.
+        if let Some(value) = self
+            .etag
+            .as_deref()
+            .and_then(|v| HeaderValue::from_str(v).ok())
+        {
+            request = request.header(reqwest::header::IF_NONE_MATCH, value);
+        }
+        if let Some(value) = self
+            .last_modified
+            .as_deref()
+            .and_then(|v| HeaderValue::from_str(v).ok())
+        {
+            request = request.header(reqwest::header::IF_MODIFIED_SINCE, value);
+        }
+        request
+    }
+}
+
 impl FetchResponse {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
@@ -202,9 +232,19 @@ impl HttpFetcher {
     /// `Retry-After` header when present instead of guessing. When proxies
     /// are configured, a retryable failure also rotates to the next proxy.
     pub async fn fetch(&self, url: &Url) -> Result<FetchResponse, FetchError> {
+        self.fetch_conditional(url, None).await
+    }
+
+    /// [`Self::fetch`], sending `conditional`'s validators when given. The
+    /// caller must handle a `304` response, whose body is empty.
+    pub async fn fetch_conditional(
+        &self,
+        url: &Url,
+        conditional: Option<&Conditional>,
+    ) -> Result<FetchResponse, FetchError> {
         let mut attempt: u32 = 0;
         loop {
-            let result = self.fetch_once(url).await;
+            let result = self.fetch_once(url, conditional).await;
             let should_retry = attempt < self.max_retries
                 && match &result {
                     Ok(resp) => is_retryable_status(resp.status),
@@ -231,7 +271,11 @@ impl HttpFetcher {
         }
     }
 
-    async fn fetch_once(&self, url: &Url) -> Result<FetchResponse, FetchError> {
+    async fn fetch_once(
+        &self,
+        url: &Url,
+        conditional: Option<&Conditional>,
+    ) -> Result<FetchResponse, FetchError> {
         if self.guard_ssrf && crate::security::ip_literal_is_blocked(url) {
             return Err(FetchError::PolicyBlocked(format!(
                 "target host '{}' is a blocked IP literal",
@@ -242,7 +286,11 @@ impl HttpFetcher {
             ClientSet::Single(client) => client,
             ClientSet::Pool(pool) => pool.select(),
         };
-        let resp = client.get(url.clone()).send().await?;
+        let mut request = client.get(url.clone());
+        if let Some(conditional) = conditional {
+            request = conditional.apply(request);
+        }
+        let resp = request.send().await?;
         let status = resp.status().as_u16();
         let final_url = resp.url().clone();
         let headers: Vec<(String, String)> = resp

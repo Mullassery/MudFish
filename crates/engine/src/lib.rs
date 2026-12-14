@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
@@ -7,13 +7,20 @@ use mudfish_core::{
     CrawlConfig, CrawlErrorRecord, CrawlResult, CrawlStats, FetchMethod, Page, Provenance,
     RobotsCheck,
 };
-use mudfish_fetch::{DomainHealthTracker, HttpFetcher, PolitenessManager, RobotsManager};
+use mudfish_fetch::{
+    DomainHealthTracker, FetchResponse, HttpFetcher, PolitenessManager, RobotsManager,
+};
 use mudfish_frontier::{DepthPriority, Frontier};
-use mudfish_parser::{parse_html, static_html_looks_js_dependent};
+use mudfish_parser::{parse_html, parse_html_with_text, static_html_looks_js_dependent};
+use mudfish_snapshot::{sha256_hex, Outcome, RunStatus};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, Semaphore};
 use tracing::{debug, warn};
 use uuid::Uuid;
+
+mod snapshot;
+
+use snapshot::{FetchedPage, Recorder};
 
 /// Updates `lock` to `new_host` if it differs, recovering from poisoning
 /// instead of propagating it.
@@ -77,6 +84,25 @@ async fn render_target_is_blocked(url: &url::Url, allow_private: bool) -> bool {
     }
 }
 
+/// Why a crawl stopped before draining its frontier, for snapshot coverage.
+#[derive(Default)]
+struct Truncation {
+    max_urls: AtomicBool,
+    max_duration: AtomicBool,
+}
+
+impl Truncation {
+    fn reason(&self) -> Option<&'static str> {
+        if self.max_duration.load(Ordering::Relaxed) {
+            Some("max_duration")
+        } else if self.max_urls.load(Ordering::Relaxed) {
+            Some("max_urls")
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 struct StatsCounter {
     discovered: AtomicU64,
@@ -135,7 +161,18 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
         None => Frontier::new(Box::new(DepthPriority), config.normalization.clone()),
     });
 
+    // A frontier restored from `frontier_state` has already seen the URLs
+    // an earlier process visited, so this run will not observe them again.
+    let resumed = frontier.visited_count() > 0;
     frontier.try_push(seed.clone(), 0, None);
+
+    let recorder = match &config.snapshot_store {
+        Some(dir) => Some(Arc::new(
+            Recorder::start(dir, config, crawl_id.to_string(), &seed).await?,
+        )),
+        None => None,
+    };
+    let truncation = Arc::new(Truncation::default());
 
     let pages = Arc::new(Mutex::new(Vec::<Page>::new()));
     let errors = Arc::new(Mutex::new(Vec::<CrawlErrorRecord>::new()));
@@ -177,11 +214,14 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
         let global_sem = global_sem.clone();
         let health = health.clone();
         let renderer = renderer.clone();
+        let recorder = recorder.clone();
+        let truncation = truncation.clone();
 
         workers.push(tokio::spawn(async move {
             'worker: loop {
                 if let Some(deadline) = deadline {
                     if Instant::now() >= deadline {
+                        truncation.max_duration.store(true, Ordering::Relaxed);
                         frontier.stop();
                         break;
                     }
@@ -192,6 +232,7 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                     // race-free under concurrent workers -- the actual cap
                     // is enforced atomically below, right before the fetch.
                     if stats.fetched.load(Ordering::Relaxed) >= max {
+                        truncation.max_urls.store(true, Ordering::Relaxed);
                         frontier.stop();
                         break;
                     }
@@ -211,12 +252,34 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                     // without even trying, same bookkeeping as a
                     // robots-disallowed URL below.
                     stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    if let Some(recorder) = &recorder {
+                        recorder
+                            .record_unfetched(
+                                &item.url,
+                                item.depth,
+                                item.discovered_from.as_ref(),
+                                Outcome::HostUnavailable,
+                                None,
+                            )
+                            .await;
+                    }
                     frontier.complete(&item);
                     continue;
                 }
 
                 if config.respect_robots && !robots.is_allowed(&fetcher, &item.url).await {
                     stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    if let Some(recorder) = &recorder {
+                        recorder
+                            .record_unfetched(
+                                &item.url,
+                                item.depth,
+                                item.discovered_from.as_ref(),
+                                Outcome::RobotsDisallowed,
+                                None,
+                            )
+                            .await;
+                    }
                     frontier.complete(&item);
                     continue;
                 }
@@ -234,6 +297,7 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                     let mut current = stats.fetched.load(Ordering::SeqCst);
                     loop {
                         if current >= max {
+                            truncation.max_urls.store(true, Ordering::Relaxed);
                             frontier.stop();
                             frontier.complete(&item);
                             break 'worker;
@@ -259,17 +323,47 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                 } else {
                     RobotsCheck::NotChecked
                 };
-                match fetcher.fetch(&item.url).await {
+                let prior = match &recorder {
+                    Some(recorder) => recorder.validators(&item.url).await,
+                    None => None,
+                };
+                let mut revalidated = None;
+                let mut fetched = fetcher
+                    .fetch_conditional(&item.url, prior.as_ref().map(|(_, c)| c))
+                    .await;
+                if let (Ok(resp), Some((validators, _)), Some(recorder)) =
+                    (&fetched, &prior, &recorder)
+                {
+                    if resp.status == 304 {
+                        stats.bytes.fetch_add(resp.body.len() as u64, Ordering::Relaxed);
+                        match recorder.stored_body(&validators.body_sha256).await {
+                            Some(body) => {
+                                revalidated = Some(validators.clone());
+                                fetched = Ok(FetchResponse {
+                                    content_type: resp
+                                        .content_type
+                                        .clone()
+                                        .or_else(|| validators.content_type.clone()),
+                                    body: body.into(),
+                                    ..resp.clone()
+                                });
+                            }
+                            // The stored body vanished (purged meanwhile):
+                            // download the page after all.
+                            None => fetched = fetcher.fetch(&item.url).await,
+                        }
+                    }
+                }
+                match fetched {
                     Ok(resp) => {
-                        let fetched_at_ms = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u64)
-                            .unwrap_or(0);
+                        let fetched_at_ms = snapshot::now_ms();
                         let content_sha256 = hex::encode(Sha256::digest(&resp.body));
                         health.record_response(&host, resp.status);
-                        stats
-                            .bytes
-                            .fetch_add(resp.body.len() as u64, Ordering::Relaxed);
+                        if revalidated.is_none() {
+                            stats
+                                .bytes
+                                .fetch_add(resp.body.len() as u64, Ordering::Relaxed);
+                        }
 
                         let is_html = resp
                             .content_type
@@ -278,6 +372,8 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                             .unwrap_or(false);
 
                         let mut fetched_via = FetchMethod::Http;
+                        let mut text_sha256 = None;
+                        let mut rendered = None;
                         let (metadata, links, html) = if is_html {
                             let body_str = String::from_utf8_lossy(&resp.body).into_owned();
 
@@ -318,7 +414,17 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                                 _ => body_str,
                             };
 
-                            let parsed = parse_html(&html_for_parse, &resp.final_url);
+                            let parsed = if recorder.is_some() {
+                                let (parsed, text) =
+                                    parse_html_with_text(&html_for_parse, &resp.final_url);
+                                text_sha256 = Some(sha256_hex(text.as_bytes()));
+                                if fetched_via == FetchMethod::Browser {
+                                    rendered = Some(html_for_parse.clone());
+                                }
+                                parsed
+                            } else {
+                                parse_html(&html_for_parse, &resp.final_url)
+                            };
                             let html = config.include_html.then_some(html_for_parse);
                             (parsed.metadata, parsed.links, html)
                         } else {
@@ -366,11 +472,48 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                                 content_sha256,
                                 robots: robots_check,
                                 discovered_from: item.discovered_from.clone(),
-                                crawler: concat!("mudfish/", env!("CARGO_PKG_VERSION")).to_string(),
+                                crawler: snapshot::CRAWLER.to_string(),
                                 crawl_id: Some(crawl_id),
+                                revalidated_from: revalidated
+                                    .as_ref()
+                                    .and_then(|v| Uuid::parse_str(&v.run_id).ok()),
                             },
                             html,
                         };
+                        if let Some(recorder) = &recorder {
+                            let header = |name: &str, fallback: Option<&String>| {
+                                resp.header(name).map(str::to_owned).or_else(|| fallback.cloned())
+                            };
+                            recorder
+                                .record_fetched(FetchedPage {
+                                    url: &item.url,
+                                    depth: item.depth,
+                                    discovered_from: item.discovered_from.as_ref(),
+                                    final_url: &resp.final_url,
+                                    status_code: resp.status,
+                                    content_type: resp.content_type.clone(),
+                                    fetched_via: match fetched_via {
+                                        FetchMethod::Browser => "browser",
+                                        _ => "http",
+                                    },
+                                    observed_at_ms: fetched_at_ms,
+                                    body: resp.body.clone(),
+                                    rendered,
+                                    text_sha256,
+                                    metadata_sha256: is_html
+                                        .then(|| snapshot::metadata_sha256(&page.metadata)),
+                                    etag: header(
+                                        "etag",
+                                        revalidated.as_ref().and_then(|v| v.etag.as_ref()),
+                                    ),
+                                    last_modified: header(
+                                        "last-modified",
+                                        revalidated.as_ref().and_then(|v| v.last_modified.as_ref()),
+                                    ),
+                                    revalidated: revalidated.as_ref(),
+                                })
+                                .await;
+                        }
                         pages.lock().await.push(page);
                     }
                     Err(err) => {
@@ -383,6 +526,17 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
                             stats.fetched.fetch_sub(1, Ordering::SeqCst);
                         }
                         stats.errors.fetch_add(1, Ordering::Relaxed);
+                        if let Some(recorder) = &recorder {
+                            recorder
+                                .record_unfetched(
+                                    &item.url,
+                                    item.depth,
+                                    item.discovered_from.as_ref(),
+                                    Outcome::FetchError,
+                                    Some(err.to_string()),
+                                )
+                                .await;
+                        }
                         errors.lock().await.push(CrawlErrorRecord {
                             url: item.url.clone(),
                             message: err.to_string(),
@@ -395,8 +549,22 @@ pub async fn crawl(config: &CrawlConfig) -> anyhow::Result<CrawlResult> {
         }));
     }
 
+    let mut worker_panicked = false;
     for w in workers {
-        let _ = w.await;
+        worker_panicked |= w.await.is_err();
+    }
+
+    if let Some(recorder) = &recorder {
+        let (status, truncated_by) = if worker_panicked || recorder.write_failed() {
+            (RunStatus::Failed, None)
+        } else if let Some(reason) = truncation.reason() {
+            (RunStatus::Truncated, Some(reason))
+        } else if resumed {
+            (RunStatus::Truncated, Some("resumed"))
+        } else {
+            (RunStatus::Complete, None)
+        };
+        recorder.finish(status, truncated_by).await;
     }
 
     let duration = started_at.elapsed();

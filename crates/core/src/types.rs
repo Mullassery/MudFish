@@ -67,6 +67,11 @@ pub struct Provenance {
     /// `mudfish/<version>`.
     pub crawler: String,
     pub crawl_id: Option<Uuid>,
+    /// Set when the server answered `304 Not Modified` to a revalidation:
+    /// the crawl whose stored body this page reuses. `status_code` is then
+    /// `304` and `content_sha256` hashes that stored body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revalidated_from: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

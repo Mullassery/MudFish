@@ -37,11 +37,17 @@ from typing import Any, Iterator, Mapping, Optional
 
 from ._mudfish import crawl as _crawl
 from ._mudfish import extract_fields
+from ._mudfish import purge_snapshots as _purge_snapshots
+from ._mudfish import snapshot_history as _snapshot_history
+from ._mudfish import snapshot_runs as _snapshot_runs
 
 __all__ = [
     "crawl",
     "crawl_dict",
     "extract_fields",
+    "snapshot_runs",
+    "snapshot_history",
+    "purge_snapshots",
     "crawl_async",
     "Crawler",
     "CrawlOptions",
@@ -188,6 +194,9 @@ class Provenance(_AsDict):
     discovered_from: Optional[str] = None
     crawler: str = ""
     crawl_id: Optional[str] = None
+    revalidated_from: Optional[str] = None
+    """Set when the server answered ``304 Not Modified`` to a revalidation
+    (see ``snapshot_store``): the crawl whose stored body this page reuses."""
 
 
 @dataclass(frozen=True)
@@ -216,7 +225,11 @@ class Page(_AsDict):
 
     @property
     def is_ok(self) -> bool:
-        """True for 2xx responses."""
+        """True for 2xx responses, and for a ``304`` that reused a stored body
+        (``provenance.revalidated_from`` is set), whose content is the earlier
+        successful response's."""
+        if self.status_code == 304 and self.provenance.revalidated_from:
+            return True
         return 200 <= self.status_code < 300
 
 
@@ -351,6 +364,17 @@ class CrawlOptions:
     ``render_js`` rendered it), so an extractor such as QuillSift can parse
     it without fetching the page again. Holds every page in memory."""
 
+    snapshot_store: Optional[str] = None
+    """Directory of a snapshot store (created if needed). The crawl is
+    recorded as a run, each page it reaches as a snapshot, and each distinct
+    body once, so later crawls can be compared with this one. See
+    ``docs/SNAPSHOT_FORMAT.md``."""
+
+    revalidate: bool = True
+    """With ``snapshot_store``, send ``If-None-Match``/``If-Modified-Since``
+    from each page's last stored response; a ``304`` reuses the stored body
+    instead of downloading it again."""
+
     def as_kwargs(self) -> dict[str, Any]:
         """The options as a keyword dict for the Rust binding."""
         return asdict(self)
@@ -363,6 +387,8 @@ class CrawlOptions:
 
 def _run_raw(url: str, options: Mapping[str, Any]) -> dict[str, Any]:
     resolved = CrawlOptions.from_kwargs(options).as_kwargs()
+    if resolved.get("snapshot_store") is not None:
+        resolved["snapshot_store"] = os.fspath(resolved["snapshot_store"])
     if resolved.get("render_js") and not resolved.get("chrome_path"):
         resolved["chrome_path"] = bundled_chrome_path()
     try:
@@ -413,6 +439,9 @@ def _parse_provenance(raw: Mapping[str, Any]) -> Provenance:
         discovered_from=raw.get("discovered_from"),
         crawler=raw.get("crawler", ""),
         crawl_id=str(crawl_id) if crawl_id else None,
+        revalidated_from=(
+            str(raw["revalidated_from"]) if raw.get("revalidated_from") else None
+        ),
     )
 
 
@@ -434,6 +463,38 @@ def _parse_result(raw: Mapping[str, Any]) -> CrawlResult:
             duration_ms=stats.get("duration_ms", 0),
         ),
     )
+
+
+def snapshot_runs(store: "str | os.PathLike[str]") -> list[dict[str, Any]]:
+    """Every crawl run recorded in a snapshot store, oldest first.
+
+    Each dict has ``run_id``, ``seed_url``, ``started_at_ms``,
+    ``finished_at_ms``, ``status`` (``complete``, ``truncated``, ``failed`` or
+    ``running``), ``truncated_by``, ``crawler`` and ``config_json``.
+    Raises ``ValueError`` if ``store`` is not a snapshot store.
+    """
+    return _snapshot_runs(os.fspath(store))
+
+
+def snapshot_history(store: "str | os.PathLike[str]", url: str) -> list[dict[str, Any]]:
+    """Every snapshot of ``url`` in a snapshot store, oldest first.
+
+    ``url`` is normalized the way the crawler normalizes it. Field meanings
+    are in ``docs/SNAPSHOT_FORMAT.md``; ``text_sha256`` is the one that says
+    whether the page's content changed.
+    """
+    return _snapshot_history(os.fspath(store), url)
+
+
+def purge_snapshots(store: "str | os.PathLike[str]", url: str) -> dict[str, Any]:
+    """Delete the stored content of ``url`` from a snapshot store.
+
+    Its snapshot rows and hashes stay as a tombstone; bodies identical to an
+    unpurged page's are kept. Later crawls never store its content again.
+    This cannot be undone. Returns ``url``, ``snapshots``, ``blobs_deleted``
+    and ``blobs_shared``. Raises ``ValueError`` for an unknown URL.
+    """
+    return _purge_snapshots(os.fspath(store), url)
 
 
 def crawl(url: str, **options: Any) -> CrawlResult:

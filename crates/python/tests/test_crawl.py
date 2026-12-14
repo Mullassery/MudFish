@@ -19,12 +19,18 @@ import pytest
 import mudfish
 
 HOME_HTML = b"<html><head><title>Home</title></head><body><a href=\"/about\">About</a></body></html>"
+HOME_ETAG = '"home-v1"'
 ABOUT_HTML = b"<html><head><title>About</title></head><body><a href=\"/\">Home</a></body></html>"
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (stdlib method name)
         if self.path == "/":
+            if self.headers.get("If-None-Match") == HOME_ETAG:
+                self.send_response(304)
+                self.send_header("ETag", HOME_ETAG)
+                self.end_headers()
+                return
             body = HOME_HTML
         elif self.path == "/about":
             body = ABOUT_HTML
@@ -35,6 +41,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self.path == "/":
+            self.send_header("ETag", HOME_ETAG)
         self.end_headers()
         self.wfile.write(body)
 
@@ -221,3 +229,50 @@ def test_html_is_none_by_default(server: str) -> None:
     assert "html" not in mudfish.crawl_dict(
         server + "/", depth=0, allow_private_networks=True
     )["pages"][0]
+
+
+def test_snapshot_store_records_runs_and_revalidates(server: str, tmp_path) -> None:
+    store = tmp_path / "snaps"
+    first = mudfish.crawl(server + "/", depth=1, allow_private_networks=True, snapshot_store=store)
+    second = mudfish.crawl(
+        server + "/", depth=1, allow_private_networks=True, snapshot_store=str(store)
+    )
+
+    runs = mudfish.snapshot_runs(store)
+    assert [r["run_id"] for r in runs] == [first.crawl_id, second.crawl_id]
+    assert all(r["status"] == "complete" for r in runs)
+
+    home = next(p for p in second.pages if p.depth == 0)
+    assert home.status_code == 304
+    assert home.provenance.revalidated_from == first.crawl_id
+    assert home.metadata.title == "Home"
+    assert home.is_ok and home in second.ok_pages
+    assert len(second.pages) == 2, "links on the revalidated page are still followed"
+
+    history = mudfish.snapshot_history(store, server + "/")
+    assert [h["outcome"] for h in history] == ["fetched", "not_modified"]
+    assert history[0]["etag"] == '"home-v1"'
+    assert history[0]["body_sha256"] == history[1]["body_sha256"]
+    assert history[1]["revalidated_from_run"] == first.crawl_id
+
+    report = mudfish.purge_snapshots(store, server + "/")
+    assert report == {
+        "url": server + "/",
+        "snapshots": 2,
+        "blobs_deleted": 1,
+        "blobs_shared": 0,
+    }
+    third = mudfish.crawl(server + "/", depth=0, allow_private_networks=True, snapshot_store=store)
+    assert third.pages[0].status_code == 200, "purged pages are downloaded, not revalidated"
+    assert third.pages[0].provenance.revalidated_from is None
+
+
+def test_snapshot_functions_reject_missing_stores_and_pages(server: str, tmp_path) -> None:
+    with pytest.raises(ValueError):
+        mudfish.snapshot_runs(tmp_path / "nothing-here")
+    assert not (tmp_path / "nothing-here").exists(), "reading never creates a store"
+    store = tmp_path / "snaps"
+    mudfish.crawl(server + "/", depth=0, allow_private_networks=True, snapshot_store=store)
+    assert mudfish.snapshot_history(store, server + "/never") == []
+    with pytest.raises(ValueError):
+        mudfish.purge_snapshots(store, server + "/never")

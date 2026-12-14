@@ -15,6 +15,23 @@ breaking at any point.
   rendered DOM when `render_js` rendered it). Extractors such as QuillSift's
   `parse_html` can use it instead of fetching every page again. Off by default; the
   result then holds every page in memory. `html` is omitted from JSON when unset.
+- Snapshot store (`CrawlConfig::snapshot_store`, Python `snapshot_store=`, CLI
+  `--snapshot-store DIR`): records each crawl as a run with its coverage
+  (`complete` / `truncated` and why), one snapshot per page reached (including
+  robots-disallowed, failed and skipped pages), and each distinct body once by
+  SHA-256. Snapshots carry `text_sha256` (normalized visible text) so markup-only
+  churn is not reported as a content change. Format: `docs/SNAPSHOT_FORMAT.md`.
+- Revalidation: with a snapshot store, requests send `If-None-Match` /
+  `If-Modified-Since` from the page's last stored response; a `304` reuses the
+  stored body. `Provenance::revalidated_from` names the crawl it came from.
+  Disable with `revalidate = false` / `--no-revalidate`.
+- `mudfish snapshot --store DIR runs|history URL|purge URL` and Python
+  `snapshot_runs`, `snapshot_history`, `purge_snapshots`. Purging deletes a
+  page's stored bodies and keeps its history as a tombstone.
+- `mudfish_parser::visible_text` and `parse_html_with_text`.
+
+### Changed
+- Python `Page.is_ok` is also true for a `304` that reused a stored body.
 
 ## [Python 0.2.7 / Rust 0.1.7] - 2026-12-14
 
