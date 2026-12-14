@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "clap",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-browser"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chromiumoxide",
  "futures",
@@ -1803,7 +1803,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "criterion",
  "serde",
@@ -1815,7 +1815,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-engine"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "hex",
@@ -1833,7 +1833,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-fetch"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bytes",
  "dashmap",
@@ -1851,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-frontier"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dashmap",
  "mudfish-core",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-parser"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "criterion",
  "mudfish-core",
@@ -1872,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "mudfish-python"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "mudfish-core",
  "mudfish-engine",

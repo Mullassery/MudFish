@@ -6,7 +6,7 @@ build-backend = "maturin"
 
 [project]
 name = "mudfish"
-version = "0.2.6"
+version = "0.2.7"
 description = "Rust-native web crawling and intelligence engine — Python bindings"
 readme = "crates/python/README.md"
 license = "Apache-2.0"

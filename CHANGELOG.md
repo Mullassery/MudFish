@@ -9,6 +9,14 @@ breaking at any point.
 
 ## [Unreleased]
 
+## [Python 0.2.7 / Rust 0.1.7] - 2026-12-14
+
+### Fixed
+- `rusqlite` 0.43.
+
+### Added
+- A repo-root `pyproject.toml`, so `pip install git+https://github.com/Mullassery/MudFish` works.
+
 ## [Python 0.2.6 / Rust 0.1.6] - 2026-12-07
 
 ### Added
