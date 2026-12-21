@@ -2,9 +2,19 @@
 
 A Rust-native web crawling and intelligence engine — deterministic crawling first, browser rendering only when required, AI reasoning only when useful.
 
-[![CI](../MudFish/actions/workflows/ci.yml/badge.svg)](../MudFish/actions/workflows/ci.yml)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![mudfish on PyPI](https://img.shields.io/pypi/v/mudfish.svg?label=mudfish)](https://pypi.org/project/mudfish/)
+<!-- badges:start -->
+[![PyPI Version](https://img.shields.io/pypi/v/mudfish?logo=pypi&logoColor=white)](https://pypi.org/project/mudfish/)
+[![PyPI Downloads](https://img.shields.io/pypi/dm/mudfish?label=downloads%2Fmonth&logo=pypi&logoColor=white)](https://pypistats.org/packages/mudfish)
+[![Python Versions](https://img.shields.io/badge/python-3.9%2B-blue?logo=python&logoColor=white)](https://pypi.org/project/mudfish/)
+[![License](https://img.shields.io/github/license/Mullassery/MudFish)](https://github.com/Mullassery/MudFish/blob/main/LICENSE)
+
+[![CI](https://github.com/Mullassery/MudFish/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mullassery/MudFish/actions/workflows/ci.yml)
+
+[![GitHub Stars](https://img.shields.io/github/stars/Mullassery/MudFish?style=social)](https://github.com/Mullassery/MudFish/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/Mullassery/MudFish?style=social)](https://github.com/Mullassery/MudFish/forks)
+[![Last Commit](https://img.shields.io/github/last-commit/Mullassery/MudFish)](https://github.com/Mullassery/MudFish/commits/main)
+[![Open Issues](https://img.shields.io/github/issues/Mullassery/MudFish)](https://github.com/Mullassery/MudFish/issues)
+<!-- badges:end -->
 
 ## What it is
 
