@@ -92,6 +92,8 @@ pub struct HttpFetcher {
     /// same policy has to be re-applied at the URL level (see
     /// `security::ip_literal_is_blocked`).
     guard_ssrf: bool,
+    /// Redirect limit, enforced in `fetch_once` for proxied clients.
+    max_redirects: usize,
 }
 
 /// Jittered exponential backoff. Attempt 1 is `base`, attempt 2 is `2 * base`,
@@ -139,7 +141,12 @@ fn build_client(config: &CrawlConfig, proxy: Option<&str>) -> Result<reqwest::Cl
         // Persist Set-Cookie values across requests in one crawler instance,
         // so a login/session page can set a cookie that later pages send back.
         .cookie_store(true);
-    if guard_ssrf {
+    if guard_ssrf && proxy.is_some() {
+        // Through a proxy, reqwest never calls our resolver (the proxy
+        // resolves the name), so redirects are followed by hand in
+        // `fetch_once`, where every hop is resolved and checked.
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    } else if guard_ssrf {
         // Reject IP-literal redirect targets at the URL level too; the
         // resolver hook never sees them. Wrap the normal limit policy so
         // redirect-loop protection is preserved.
@@ -185,6 +192,7 @@ impl HttpFetcher {
             max_retries: config.max_retries,
             retry: RetryPolicy::new(config.retry_base_delay, config.retry_max_delay),
             guard_ssrf,
+            max_redirects: config.max_redirects as usize,
         })
     }
 
@@ -220,10 +228,13 @@ impl HttpFetcher {
             }
 
             let delay = match &result {
-                Ok(resp) => resp
-                    .header("retry-after")
-                    .and_then(parse_retry_after)
-                    .unwrap_or_else(|| self.retry.delay(attempt + 1)),
+                Ok(resp) => match resp.header("retry-after").and_then(parse_retry_after) {
+                    // A site may not park the crawler for as long as it
+                    // likes: past the cap, give up and return the response.
+                    Some(wait) if wait > MAX_RETRY_AFTER => return result,
+                    Some(wait) => wait,
+                    None => self.retry.delay(attempt + 1),
+                },
                 Err(_) => self.retry.delay(attempt + 1),
             };
             attempt += 1;
@@ -232,17 +243,37 @@ impl HttpFetcher {
     }
 
     async fn fetch_once(&self, url: &Url) -> Result<FetchResponse, FetchError> {
-        if self.guard_ssrf && crate::security::ip_literal_is_blocked(url) {
-            return Err(FetchError::PolicyBlocked(format!(
-                "target host '{}' is a blocked IP literal",
-                url.host_str().unwrap_or("<unknown>")
-            )));
-        }
+        let proxied = matches!(self.clients, ClientSet::Pool(_));
         let client = match &self.clients {
             ClientSet::Single(client) => client,
             ClientSet::Pool(pool) => pool.select(),
         };
-        let resp = client.get(url.clone()).send().await?;
+        let mut target = url.clone();
+        let mut hops = 0usize;
+        let resp = loop {
+            self.check_target(&target, proxied).await?;
+            let resp = client.get(target.clone()).send().await?;
+            // Proxied clients don't follow redirects themselves (see
+            // build_client), so each hop is checked here first.
+            let location = (self.guard_ssrf && proxied && resp.status().is_redirection())
+                .then(|| resp.headers().get(reqwest::header::LOCATION))
+                .flatten()
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let Some(location) = location else {
+                break resp;
+            };
+            if hops >= self.max_redirects {
+                return Err(FetchError::PolicyBlocked(format!(
+                    "more than {} redirects",
+                    self.max_redirects
+                )));
+            }
+            target = target.join(&location).map_err(|e| {
+                FetchError::PolicyBlocked(format!("invalid redirect to '{location}': {e}"))
+            })?;
+            hops += 1;
+        };
         let status = resp.status().as_u16();
         let final_url = resp.url().clone();
         let headers: Vec<(String, String)> = resp
@@ -278,6 +309,50 @@ impl HttpFetcher {
             content_type,
             body,
         })
+    }
+}
+
+/// The longest `Retry-After` the crawler will wait; a longer one ends the
+/// retries and the response is returned as it is.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+impl HttpFetcher {
+    /// Refuse a target in blocked address space. IP literals are checked
+    /// here for every client. Through a proxy the guarded resolver never
+    /// runs, so the name is resolved here and refused if any address is
+    /// blocked, or if it does not resolve at all (fail closed). The proxy
+    /// resolves the name again itself; a name whose DNS answer changes
+    /// between the two lookups can still differ.
+    async fn check_target(&self, url: &Url, proxied: bool) -> Result<(), FetchError> {
+        if !self.guard_ssrf {
+            return Ok(());
+        }
+        let host = url.host_str().unwrap_or("<unknown>");
+        if crate::security::ip_literal_is_blocked(url) {
+            return Err(FetchError::PolicyBlocked(format!(
+                "target host '{host}' is a blocked IP literal"
+            )));
+        }
+        if proxied {
+            if let Some(url::Host::Domain(domain)) = url.host() {
+                let port = url.port_or_known_default().unwrap_or(80);
+                let addrs: Vec<_> = tokio::net::lookup_host((domain, port))
+                    .await
+                    .map_err(|e| {
+                        FetchError::PolicyBlocked(format!(
+                            "cannot resolve '{domain}' to check it before using the proxy: {e}"
+                        ))
+                    })?
+                    .collect();
+                if addrs.is_empty() || addrs.iter().any(|a| crate::security::is_blocked_ip(a.ip()))
+                {
+                    return Err(FetchError::PolicyBlocked(format!(
+                        "target host '{domain}' resolves to a blocked address"
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -485,5 +560,78 @@ mod tests {
             Err(e) => e,
         };
         assert!(matches!(err, FetchError::PolicyBlocked(_)));
+    }
+
+    fn config_with(f: impl FnOnce(&mut CrawlConfig)) -> CrawlConfig {
+        let mut config = CrawlConfig::default();
+        f(&mut config);
+        config
+    }
+
+    #[tokio::test]
+    async fn a_huge_retry_after_ends_the_retries_instead_of_waiting() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(503).insert_header("retry-after", "100000"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let fetcher = HttpFetcher::new(&config_with(|c| {
+            c.allow_private_networks = true;
+            c.max_retries = 3;
+        }))
+        .unwrap();
+        let url = Url::parse(&server.uri()).unwrap();
+        let resp = tokio::time::timeout(Duration::from_secs(10), fetcher.fetch(&url))
+            .await
+            .expect("must not wait out the Retry-After")
+            .unwrap();
+        assert_eq!(resp.status, 503);
+    }
+
+    #[tokio::test]
+    async fn a_proxy_does_not_bypass_the_private_address_guard() {
+        // `localhost` resolves to loopback: refused before the proxy is
+        // contacted (the proxy here is a closed port).
+        let fetcher = HttpFetcher::new(&config_with(|c| {
+            c.proxies = vec!["http://127.0.0.1:9".to_string()];
+            c.max_retries = 0;
+        }))
+        .unwrap();
+        let err = fetcher
+            .fetch(&Url::parse("http://localhost/admin").unwrap())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, FetchError::PolicyBlocked(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_redirect_through_a_proxy_to_a_private_name_is_refused() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        // The mock server plays the proxy: it answers the request for a
+        // public IP with a redirect to a name that resolves to loopback.
+        let proxy = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("location", "http://localhost/secret"),
+            )
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let fetcher = HttpFetcher::new(&config_with(|c| {
+            c.proxies = vec![proxy.uri()];
+            c.max_retries = 0;
+        }))
+        .unwrap();
+        let err = fetcher
+            .fetch(&Url::parse("http://93.184.215.14/start").unwrap())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, FetchError::PolicyBlocked(_)), "{err:?}");
     }
 }
