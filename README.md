@@ -51,6 +51,21 @@ MudFish is a fast, safety-conscious asynchronous web crawler built in Rust and e
 
 `mudfish` 0.2.3 on PyPI, Rust workspace `0.1.3` (git tag `rust-v0.1.3` for downstream consumers). Phase 1 (HTTP crawler + opt-in browser rendering) is built and verified by 100+ Rust tests plus 4 Python-binding tests, and manually validated against live sites (example.com, rust-lang.org). In a head-to-head benchmark against Scrapy 2.13.4 on the same live site it was ~1.3x faster at equal scope. See [docs/internal/ROADMAP_HONEST.md](docs/internal/ROADMAP_HONEST.md) for the full honest breakdown of built/verified/broken.
 
+## What is tested
+
+**Well**: automated tests run the real code, including failures, against the real database or service it needs. **Partly**: only some paths are tested, or a local stand-in replaces the outside service. **No**: no automated test runs it. Try anything not marked **Well** with your own setup before you rely on it.
+
+| Area | Tested | How | Not tested |
+|---|---|---|---|
+| Fetching, robots.txt, speed limits, retries | **Well** | Rust tests with local servers | No known gap |
+| Blocked addresses | **Well** | Rust tests, checked after the name is looked up | When JavaScript is on, the browser is not protected in the same way |
+| Links, addresses, order of pages | **Well** | Rust tests | No known gap |
+| Python package | **Well** | 14 tests | No known gap |
+| Large crawls | **No** | No test | Thousands of pages |
+| Pages that need JavaScript | **No** | One small test | Real sites |
+
+Last checked: 2026-12-23.
+
 ## Installation
 
 **Python** (fastest way to try it):
