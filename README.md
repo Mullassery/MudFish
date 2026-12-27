@@ -45,11 +45,11 @@ MudFish is a fast, safety-conscious asynchronous web crawler built in Rust and e
 - **Selector-based extraction** — `mudfish.extract_fields(html, {"title": "h1", "price": ".price"})` returns trimmed matches per field. This is extraction, not a full schema/LLM pipeline.
 - **Session support is manual.** `default_headers` can carry `Cookie`/`Authorization`, and the HTTP fetcher now persists `Set-Cookie` values across requests in one crawler instance. There is no login-form automation, CSRF handling, or cookie import/export; HTTP/3 is compiled in but untested.
 - **Not load-tested at scale.** Large-crawl memory/CPU behavior (thousands of pages) has not been profiled.
-- **Early-stage and single-maintainer.** Phase 1 only; not "production-ready" in the sense of at-scale operation, load testing, or independent security review. Distribution is from the maintainer's machine (single-platform wheels — check PyPI for platform coverage; others build from source).
+- **Early-stage and single-maintainer.** Phase 1 only; not "production-ready" in the sense of at-scale operation, load testing, or independent security review. PyPI has wheels for macOS, Linux (glibc and musl) and Windows, on x86_64 and ARM64.
 
 ## Project status
 
-`mudfish` 0.2.3 on PyPI, Rust workspace `0.1.3` (git tag `rust-v0.1.3` for downstream consumers). Phase 1 (HTTP crawler + opt-in browser rendering) is built and verified by 100+ Rust tests plus 4 Python-binding tests, and manually validated against live sites (example.com, rust-lang.org). In a head-to-head benchmark against Scrapy 2.13.4 on the same live site it was ~1.3x faster at equal scope. See [docs/internal/ROADMAP_HONEST.md](docs/internal/ROADMAP_HONEST.md) for the full honest breakdown of built/verified/broken.
+`mudfish` 0.2.7 on PyPI, Rust workspace `0.1.7` (the newest Rust tag for downstream consumers is still `rust-v0.1.3`). Phase 1 (HTTP crawler + opt-in browser rendering) is built and verified by 100+ Rust tests plus 14 Python tests, and manually validated against live sites (example.com, rust-lang.org). In a head-to-head benchmark against Scrapy 2.13.4 on the same live site it was ~1.3x faster at equal scope. See [docs/internal/ROADMAP_HONEST.md](docs/internal/ROADMAP_HONEST.md) for the full honest breakdown of built/verified/broken.
 
 ## What is tested
 
