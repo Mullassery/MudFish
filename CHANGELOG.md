@@ -9,6 +9,13 @@ breaking at any point.
 
 ## [Unreleased]
 
+## [Python 0.2.8] - 2026-12-27
+
+### Changed
+
+- Package metadata names Georgi Mammen Mullassery as author.
+
+
 ## [Python 0.2.7 / Rust 0.1.7] - 2026-12-14
 
 ### Fixed
