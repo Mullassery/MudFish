@@ -6,12 +6,12 @@ build-backend = "maturin"
 
 [project]
 name = "mudfish"
-version = "0.2.7"
+version = "0.2.8"
 description = "Rust-native web crawling and intelligence engine — Python bindings"
 readme = "crates/python/README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
-authors = [{ name = "Georgi Mullassery" }]
+authors = [{ name = "Georgi Mammen Mullassery", email = "mullassery@gmail.com" }]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
@@ -20,6 +20,7 @@ classifiers = [
 ]
 
 [project.urls]
+Issues = "https://github.com/Mullassery/MudFish/issues"
 Homepage = "https://github.com/Mullassery/MudFish"
 Repository = "https://github.com/Mullassery/MudFish"
 
